@@ -247,10 +247,12 @@ select.input { appearance: none; -webkit-appearance: none; }
 .rate-edit { color: var(--accent); font-size: 15px; }
 .rate-info { display: flex; flex-direction: column; gap: 4px; margin: 8px 4px 0; }
 .rate-note { margin: 8px 4px 0; }
-.amount-row { display: flex; gap: 8px; align-items: stretch; }
-.amount-row .input { flex: 1; min-width: 0; }
-.currency-switch { flex: none; margin: 0; width: 104px; }
-.currency-switch button { font-size: 17px; font-weight: 600; padding: 6px 0; }
+.amount-row { display: flex; gap: 8px; align-items: stretch; margin-bottom: 10px; }
+.amount-row .input { flex: 1; min-width: 0; margin-bottom: 0; }
+.currency-switch { flex: none; margin: 0; width: 104px; border-radius: 12px; }
+.currency-switch button { font-size: 17px; font-weight: 600; padding: 0; border-radius: 10px; color: var(--muted); }
+.currency-switch button.on { background: var(--accent); color: #fff; box-shadow: none; }
+.amount-row + .amount-hint { margin-top: -4px; }
 .amount-hint { display: block; margin: 6px 4px 0; }
 .expense-amount { display: flex; flex-direction: column; align-items: flex-end; }
 .expense-conv { font-size: 12px; font-weight: 400; color: var(--muted); }
