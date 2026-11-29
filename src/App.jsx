@@ -3,6 +3,7 @@ import { cloudEnabled, useStatus } from './store'
 import { recolorUnknown, seedDefaults } from './data'
 
 const RECOLOR_FLAG = 'nd.recolor.v1'
+const BACK_TO_SHOP_MIN = 10 // через сколько минут в фоне приложение вернётся на «Покупки»
 import { Icon, scrollContentTop } from './components/ui'
 import { refreshSubscription } from './push'
 import Shopping from './pages/Shopping'
@@ -18,15 +19,28 @@ const TABS = [
 export default function App() {
   const status = useStatus()
   const [tab, setTab] = useState(() => {
-    // нажатие на уведомление открывает приложение с ?tab=shop|money
+    // приложение всегда открывается на «Покупках»; исключение — нажатие на уведомление (?tab=money)
     const fromUrl = new URLSearchParams(location.search).get('tab')
     if (fromUrl) history.replaceState(null, '', location.pathname)
-    return TABS.some((t) => t.key === fromUrl) ? fromUrl : localStorage.getItem('nd.tab') || 'shop'
+    return TABS.some((t) => t.key === fromUrl) ? fromUrl : 'shop'
   })
+
+  // iPhone держит приложение в памяти: если вернулись к нему спустя BACK_TO_SHOP_MIN минут — тоже на «Покупки»
+  useEffect(() => {
+    let hiddenAt = 0
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now()
+      else if (hiddenAt && Date.now() - hiddenAt > BACK_TO_SHOP_MIN * 60_000) {
+        setTab('shop')
+        scrollContentTop()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
   useEffect(() => { if (status.user) refreshSubscription(status.user.id) }, [status.user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { seedDefaults() }, [])
-  useEffect(() => { localStorage.setItem('nd.tab', tab) }, [tab])
   // разово перекрасить серые продукты по словарю — после того как подтянулись данные из облака
   useEffect(() => {
     if ((status.state === 'synced' || status.state === 'local') && !localStorage.getItem(RECOLOR_FLAG)) {
