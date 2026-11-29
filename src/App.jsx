@@ -4,6 +4,7 @@ import { recolorUnknown, seedDefaults } from './data'
 
 const RECOLOR_FLAG = 'nd.recolor.v1'
 import { Icon } from './components/ui'
+import { refreshSubscription } from './push'
 import Shopping from './pages/Shopping'
 import Expenses from './pages/Expenses'
 import Settings, { Login } from './pages/Settings'
@@ -16,7 +17,13 @@ const TABS = [
 
 export default function App() {
   const status = useStatus()
-  const [tab, setTab] = useState(() => localStorage.getItem('nd.tab') || 'shop')
+  const [tab, setTab] = useState(() => {
+    // нажатие на уведомление открывает приложение с ?tab=shop|money
+    const fromUrl = new URLSearchParams(location.search).get('tab')
+    if (fromUrl) history.replaceState(null, '', location.pathname)
+    return TABS.some((t) => t.key === fromUrl) ? fromUrl : localStorage.getItem('nd.tab') || 'shop'
+  })
+  useEffect(() => { if (status.user) refreshSubscription(status.user.id) }, [status.user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { seedDefaults() }, [])
   useEffect(() => { localStorage.setItem('nd.tab', tab) }, [tab])

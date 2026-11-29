@@ -49,6 +49,14 @@ export default function Shopping() {
     )
   }
 
+  // открыть элемент из карусели «Не забыть» (он может лежать в другом списке и быть подпунктом)
+  const openItem = (item) => {
+    const chain = []
+    for (let cur = item; cur; cur = cur.parentId ? items.find((i) => i.id === cur.parentId) : null) chain.unshift(cur.id)
+    setListId(item.listId)
+    setPath(chain)
+  }
+
   const ensureList = () => {
     if (list) return list.id
     const id = createList('Покупки')
@@ -78,7 +86,8 @@ export default function Shopping() {
         <button className="tab-chip add" onClick={() => setSheet('new-list')}><Icon name="plus" size={16} stroke={2.5} />Список</button>
       </div>
 
-      <Reminders rootItems={rootItems} groupsById={groupsById} ensureList={ensureList} onEdit={() => setSheet('reminders')} />
+      <Reminders rootItems={rootItems} allItems={items} groupsById={groupsById} ensureList={ensureList}
+        onEdit={() => setSheet('reminders')} onOpenItem={openItem} />
       <Frequent rootItems={rootItems} groupsById={groupsById} ensureList={ensureList} onEdit={() => setSheet('catalog')} />
 
       {list ? (
@@ -129,6 +138,7 @@ function ItemRows({ items, all, groupsById, onOpen, empty }) {
             <div className="item-text">
               <span className="item-name">{item.name}</span>
               {item.note && <span className="item-note">{item.note}</span>}
+              {item.remind && !item.done && <span className="remind-tag">не забыть</span>}
             </div>
             {p.total > 0 && <span className="badge">{p.done}/{p.total}</span>}
             <Icon name="chevronRight" size={18} className="chev" />
@@ -178,6 +188,15 @@ function ItemDetail({ itemId, items, groupsById, backLabel, onBack, onOpen }) {
           <span className="field-label">Группа</span>
           <GroupPicker value={item.groupId} onChange={(g) => setItemGroup(item.id, g)} />
         </div>
+        {!item.done && (
+          <label className="switch-row">
+            <span className="switch-text">
+              <span>Не забыть</span>
+              <span className="hint">Появится первым в карусели «Не забыть» и уйдёт оттуда, когда продукт купят</span>
+            </span>
+            <input type="checkbox" className="switch" checked={!!item.remind} onChange={(e) => update(item.id, { remind: e.target.checked })} />
+          </label>
+        )}
       </section>
 
       <h2 className="section-title">Подпункты</h2>
@@ -222,11 +241,16 @@ function toggleFromCarousel(inList, ensureList, name, groupId) {
   addListItem({ listId: ensureList(), name, groupId, explicitGroup: false })
 }
 
-function Reminders({ rootItems, groupsById, ensureList, onEdit }) {
+function Reminders({ rootItems, allItems, groupsById, ensureList, onEdit, onOpenItem }) {
   const reminders = useCollection(C.reminders)
   const inList = useInList(rootItems)
   const groupOrder = (r) => groupsById.get(r.groupId)?.order ?? 999
-  const sorted = [...reminders].sort((a, b) => groupOrder(a) - groupOrder(b) || (a.order || 0) - (b.order || 0))
+  // временные «Не забыть» из карточек продуктов — первыми; исчезают, когда продукт куплен
+  const temp = allItems.filter((i) => i.remind && !i.done).sort((a, b) => (a.order || 0) - (b.order || 0))
+  const tempNames = new Set(temp.map((i) => norm(i.name)))
+  const sorted = reminders
+    .filter((r) => !tempNames.has(norm(r.name)))
+    .sort((a, b) => groupOrder(a) - groupOrder(b) || (a.order || 0) - (b.order || 0))
   return (
     <section className="carousel-block">
       <div className="carousel-head">
@@ -234,7 +258,12 @@ function Reminders({ rootItems, groupsById, ensureList, onEdit }) {
         <button className="link-btn" onClick={onEdit}>Изменить</button>
       </div>
       <div className="scroller chips">
-        {sorted.length === 0 && (
+        {temp.map((i) => (
+          <button key={i.id} className="chip big temp" style={{ '--c': groupColor(groupsById, i.groupId) }} onClick={() => onOpenItem(i)}>
+            <span className="dot" />{i.name}
+          </button>
+        ))}
+        {sorted.length === 0 && temp.length === 0 && (
           <button className="chip ghost" onClick={onEdit}><Icon name="plus" size={16} stroke={2.5} />Добавьте то, что часто забываете</button>
         )}
         {sorted.map((r) => {

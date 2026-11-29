@@ -32,7 +32,8 @@ export default defineConfig(({ command }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,png,svg}'],
-          navigateFallback: `${base}index.html`
+          navigateFallback: `${base}index.html`,
+          importScripts: ['push-sw.js']
         }
       })
     ]

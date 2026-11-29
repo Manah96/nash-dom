@@ -211,9 +211,11 @@ export function setItemDone(id, done) {
   const all = getCollection(C.listItems)
   const item = all.find((i) => i.id === id)
   if (!item) return
+  // купленное больше не нужно держать в «Не забыть»
+  const patch = (it) => (done && it.remind ? { done, remind: false } : { done })
   batch(() => {
-    update(id, { done })
-    for (const d of descendants(all, id)) if (d.done !== done) update(d.id, { done })
+    update(id, patch(item))
+    for (const d of descendants(all, id)) if (d.done !== done || (done && d.remind)) update(d.id, patch(d))
     if (item.parentId) refreshParentDone(item.parentId)
   })
 }
@@ -225,7 +227,7 @@ function refreshParentDone(parentId) {
   if (!parent) return
   const kids = all.filter((i) => i.parentId === parentId)
   const done = kids.length > 0 && kids.every((k) => k.done)
-  if (parent.done !== done) update(parentId, { done })
+  if (parent.done !== done) update(parentId, done && parent.remind ? { done, remind: false } : { done })
   if (parent.parentId) refreshParentDone(parent.parentId)
 }
 
