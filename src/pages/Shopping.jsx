@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useCollection, put, update, remove, getCollection } from '../store'
 import {
   C, PALETTE, NO_GROUP_COLOR, norm, groupColor, createList, addListItem, setItemDone, deleteListItem,
-  deleteList, deleteDoneItems, uncheckAll, childrenOf, progress, findProduct,
+  deleteList, deleteDoneItems, uncheckAll, childrenOf, progress, findProduct, resolveGroup, setItemGroup, sortItems,
 } from '../data'
 import { AddBar, Check, Field, GroupPicker, Icon, Sheet, confirmAction, useGroups } from '../components/ui'
 
@@ -83,7 +83,7 @@ export default function Shopping() {
         <section className="card list-card">
           <AddBar placeholder={`Добавить в «${list.name}»`}
             onAdd={(name, groupId, explicit) => addListItem({ listId: list.id, name, groupId, explicitGroup: explicit })} />
-          <ItemRows items={rootItems} all={listItems} groupsById={groupsById} sort={list.sort}
+          <ItemRows items={rootItems} all={listItems} groupsById={groupsById}
             onOpen={(id) => setPath([id])} empty="Список пуст. Добавьте продукт выше или нажмите на продукт в карусели." />
         </section>
       ) : (
@@ -112,14 +112,8 @@ export default function Shopping() {
 
 // ---------- строки списка ----------
 
-function ItemRows({ items, all, groupsById, sort, onOpen, empty }) {
-  const sorted = useMemo(() => {
-    const groupOrder = (i) => groupsById.get(i.groupId)?.order ?? 999
-    return [...items].sort((a, b) =>
-      Number(a.done) - Number(b.done) ||
-      (sort === 'group' ? groupOrder(a) - groupOrder(b) : 0) ||
-      (a.order || 0) - (b.order || 0))
-  }, [items, groupsById, sort])
+function ItemRows({ items, all, groupsById, onOpen, empty }) {
+  const sorted = useMemo(() => sortItems(items, all, groupsById), [items, all, groupsById])
 
   if (!sorted.length) return <p className="hint pad">{empty}</p>
   return (
@@ -180,7 +174,7 @@ function ItemDetail({ itemId, items, groupsById, backLabel, onBack, onOpen }) {
         </Field>
         <div className="field">
           <span className="field-label">Группа</span>
-          <GroupPicker value={item.groupId} onChange={(g) => update(item.id, { groupId: g })} />
+          <GroupPicker value={item.groupId} onChange={(g) => setItemGroup(item.id, g)} />
         </div>
       </section>
 
@@ -225,7 +219,8 @@ function toggleFromCarousel(inList, ensureList, name, groupId) {
 function Reminders({ rootItems, groupsById, ensureList, onEdit }) {
   const reminders = useCollection(C.reminders)
   const inList = useInList(rootItems)
-  const sorted = [...reminders].sort((a, b) => (a.order || 0) - (b.order || 0))
+  const groupOrder = (r) => groupsById.get(r.groupId)?.order ?? 999
+  const sorted = [...reminders].sort((a, b) => groupOrder(a) - groupOrder(b) || (a.order || 0) - (b.order || 0))
   return (
     <section className="carousel-block">
       <div className="carousel-head">
@@ -319,10 +314,6 @@ function ListMenu({ list, hasDone, onClose, onRename }) {
     <Sheet title={list.name} onClose={onClose}>
       <div className="menu">
         <button onClick={onRename}>Переименовать</button>
-        <button onClick={act(() => update(list.id, { sort: list.sort === 'group' ? 'added' : 'group' }))}>
-          Сортировка: {list.sort === 'group' ? 'по группам' : 'по порядку добавления'}
-          <span className="menu-hint">нажмите, чтобы переключить</span>
-        </button>
         <button disabled={!hasDone} onClick={act(() => uncheckAll(list.id))}>Снять все отметки</button>
         <button disabled={!hasDone} onClick={act(() => deleteDoneItems(list.id))}>Удалить купленное</button>
         <button className="danger" onClick={() => {
@@ -360,8 +351,7 @@ function RemindersSheet({ onClose }) {
     <Sheet title="Не забыть" onClose={onClose}>
       <p className="hint">То, что нужно всегда и что легко забыть. Нажмите на продукт в карусели, чтобы добавить его в список.</p>
       <AddBar placeholder="Например, батарейки" onAdd={(name, groupId) => {
-        const gid = groupId || findProduct(name)?.groupId || 'g-other'
-        put(C.reminders, { name: name.trim(), groupId: gid, order: Date.now() })
+        put(C.reminders, { name: name.trim(), groupId: resolveGroup(name, groupId), order: Date.now() })
       }} />
       <ul className="entries">
         {sorted.map((r) => editing === r.id ? (
@@ -409,7 +399,7 @@ function ProductsTab() {
       <AddBar placeholder="Добавить продукт" onAdd={(name, groupId) => {
         const existing = findProduct(name)
         if (existing) update(existing.id, { pinned: true, ...(groupId ? { groupId } : {}) })
-        else put(C.products, { name: name.trim(), groupId: groupId || 'g-other', uses: 0, pinned: true })
+        else put(C.products, { name: name.trim(), groupId: resolveGroup(name, groupId), uses: 0, pinned: true })
       }} />
       {byGroup.filter((x) => x.ps.length).map(({ g, ps }) => (
         <div key={g.id}>

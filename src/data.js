@@ -1,5 +1,6 @@
 // Модель данных приложения и общие помощники.
 import { batch, getCollection, getRecord, put, remove, seed, update, newId } from './store'
+import { guessGroup } from './dictionary'
 
 // Коллекции
 export const C = {
@@ -103,10 +104,55 @@ export function touchProduct(name, groupId, explicitGroup) {
   }
 }
 
-/** Группа для нового элемента: явно выбранная, иначе из каталога, иначе «Другое». */
+/** Группа по словарю, если такая группа существует (её могли удалить). */
+function dictionaryGroup(name) {
+  const g = guessGroup(name)
+  return g && getRecord(g) ? g : null
+}
+
+/** Группа для нового элемента: выбранная → из каталога → из «Не забыть» → по словарю → «Другое». */
 export function resolveGroup(name, chosenGroupId) {
   if (chosenGroupId) return chosenGroupId
-  return findProduct(name)?.groupId || findReminder(name)?.groupId || 'g-other'
+  return findProduct(name)?.groupId || findReminder(name)?.groupId || dictionaryGroup(name) || 'g-other'
+}
+
+/** Сменить группу элемента списка и запомнить её для этого продукта в каталоге. */
+export function setItemGroup(itemId, groupId) {
+  const item = getRecord(itemId)
+  if (!item) return
+  batch(() => {
+    update(itemId, { groupId })
+    const p = findProduct(item.name)
+    if (p) update(p.id, { groupId })
+    else put(C.products, { name: item.name, groupId, uses: 0, pinned: false })
+  })
+}
+
+/**
+ * Один раз перекрасить то, что раньше без выбора группы попало в «Другое»,
+ * если словарь теперь узнаёт продукт.
+ */
+export function recolorUnknown() {
+  batch(() => {
+    for (const col of [C.products, C.reminders, C.listItems]) {
+      for (const r of getCollection(col)) {
+        if (r.groupId && r.groupId !== 'g-other' && getRecord(r.groupId)) continue
+        const g = dictionaryGroup(r.name)
+        if (g) update(r.id, { groupId: g })
+      }
+    }
+  })
+}
+
+/** Порядок в списке: невыполненные группы с подпунктами → продукты по цвету → выполненные. */
+export function sortItems(items, allItems, groupsById) {
+  const hasKids = new Set(allItems.filter((i) => i.parentId).map((i) => i.parentId))
+  const groupOrder = (i) => groupsById.get(i.groupId)?.order ?? 999
+  return [...items].sort((a, b) =>
+    Number(a.done) - Number(b.done) ||
+    Number(hasKids.has(b.id)) - Number(hasKids.has(a.id)) ||
+    groupOrder(a) - groupOrder(b) ||
+    (a.order || 0) - (b.order || 0))
 }
 
 function findReminder(name) {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { C, norm, sortedGroups } from '../data'
+import { C, norm, resolveGroup, sortedGroups } from '../data'
 import { useCollection } from '../store'
 
 // ---------- иконки ----------
@@ -123,13 +123,16 @@ export function AddBar({ placeholder, onAdd }) {
   }
 
   const chosen = groupId ? byId.get(groupId) : null
+  // пока печатаете, кружок показывает цвет, который получит продукт
+  const predicted = useMemo(() => (!groupId && text.trim() ? byId.get(resolveGroup(text, null)) : null), [groupId, text, byId, products])
+  const shown = chosen || predicted
 
   return (
     <div className="addbar">
       <form className="addbar-row" onSubmit={(e) => { e.preventDefault(); submit() }}>
-        <button type="button" className="group-dot-btn" style={{ '--c': chosen?.color || 'var(--muted)' }}
-          onClick={() => setShowGroups((v) => !v)} aria-label="Выбрать группу" title={chosen?.name || 'Группа: авто'}>
-          <span className={`dot ${chosen ? '' : 'hollow'}`} />
+        <button type="button" className="group-dot-btn" style={{ '--c': shown?.color || 'var(--muted)' }}
+          onClick={() => setShowGroups((v) => !v)} aria-label="Выбрать группу" title={shown ? `${shown.name}${chosen ? '' : ' (авто)'}` : 'Группа: авто'}>
+          <span className={`dot ${shown ? '' : 'hollow'}`} />
         </button>
         <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder}
           enterKeyHint="done" autoComplete="off" autoCorrect="on" />

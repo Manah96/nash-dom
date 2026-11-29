@@ -13,7 +13,8 @@ const LS_RECORDS = 'nd.records.v1'
 const LS_PENDING = 'nd.pending.v1'
 const LS_CURSOR = 'nd.cursor.v1'
 
-export const cloudEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY)
+// VITE_LOCAL_ONLY=1 — режим для проверки на компьютере без облака (npm run dev:local)
+export const cloudEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY) && !import.meta.env.VITE_LOCAL_ONLY
 export const supabase = cloudEnabled
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } })
   : null

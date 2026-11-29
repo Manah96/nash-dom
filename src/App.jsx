@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { cloudEnabled, useStatus } from './store'
-import { seedDefaults } from './data'
+import { recolorUnknown, seedDefaults } from './data'
+
+const RECOLOR_FLAG = 'nd.recolor.v1'
 import { Icon } from './components/ui'
 import Shopping from './pages/Shopping'
 import Expenses from './pages/Expenses'
@@ -18,6 +20,13 @@ export default function App() {
 
   useEffect(() => { seedDefaults() }, [])
   useEffect(() => { localStorage.setItem('nd.tab', tab) }, [tab])
+  // разово перекрасить серые продукты по словарю — после того как подтянулись данные из облака
+  useEffect(() => {
+    if ((status.state === 'synced' || status.state === 'local') && !localStorage.getItem(RECOLOR_FLAG)) {
+      recolorUnknown()
+      localStorage.setItem(RECOLOR_FLAG, '1')
+    }
+  }, [status.state])
 
   if (cloudEnabled && status.state === 'starting') return <div className="splash" />
   if (cloudEnabled && !status.user) return <Login />
