@@ -203,6 +203,11 @@ export function Field({ label, children }) {
   )
 }
 
+/** Прокрутить область содержимого к началу (сама страница не прокручивается — см. .content в styles.css). */
+export function scrollContentTop() {
+  document.querySelector('.content')?.scrollTo(0, 0)
+}
+
 export function confirmAction(text) {
   return window.confirm(text)
 }

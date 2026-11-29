@@ -41,8 +41,12 @@ button:disabled { opacity: 0.4; cursor: default; }
 input, select, textarea { font: inherit; font-size: 17px; color: inherit; }
 h1, h2, h3, p { margin: 0; }
 
-.app { min-height: 100dvh; }
-.content { padding: calc(var(--safe-top) + 8px) 16px calc(var(--tabbar-h) + var(--safe-bottom) + 24px); max-width: 640px; margin: 0 auto; }
+/* Документ не прокручивается: прокручивается только .content внутри закреплённого .app.
+   Так iOS не «уводит» нижнюю панель при прокрутке и после закрытия клавиатуры. */
+.app { position: fixed; inset: 0; overflow: hidden; }
+.content { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch;
+  padding: calc(var(--safe-top) + 8px) 16px calc(var(--tabbar-h) + var(--safe-bottom) + 24px); }
+.content > * { max-width: 640px; margin-left: auto; margin-right: auto; }
 .splash { min-height: 100dvh; background: var(--bg); }
 
 /* ---------- заголовки ---------- */
@@ -289,7 +293,7 @@ select.input { appearance: none; -webkit-appearance: none; }
 .login-form .link-btn { margin-top: 12px; }
 
 /* ---------- нижняя панель вкладок ---------- */
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: center;
+.tabbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: center;
   height: calc(var(--tabbar-h) + var(--safe-bottom)); padding-bottom: var(--safe-bottom);
   background: color-mix(in srgb, var(--card) 82%, transparent); backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px); border-top: 1px solid var(--line); }

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCollection, put, update, remove, getCollection } from '../store'
 import {
   C, PALETTE, NO_GROUP_COLOR, norm, groupColor, createList, addListItem, setItemDone, deleteListItem,
   deleteList, deleteDoneItems, uncheckAll, childrenOf, progress, findProduct, resolveGroup, setItemGroup, sortItems, untouchProduct,
 } from '../data'
-import { AddBar, Check, Field, GroupPicker, Icon, Sheet, confirmAction, useGroups } from '../components/ui'
+import { AddBar, Check, Field, GroupPicker, Icon, Sheet, confirmAction, scrollContentTop, useGroups } from '../components/ui'
 
 const LS_LIST = 'nd.currentList'
 const FREQUENT_LIMIT = 10 // сколько продуктов показывать в «Часто покупаю»
@@ -35,6 +35,17 @@ export default function Shopping() {
   }, [validPath.length, path.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const openId = validPath[validPath.length - 1]
+  // карточка открывается с начала, а при возврате список встаёт туда, где был
+  const listScroll = useRef(0)
+  useEffect(() => {
+    if (openId) scrollContentTop()
+    else document.querySelector('.content')?.scrollTo(0, listScroll.current)
+  }, [openId])
+  const openFromList = (newPath) => {
+    if (!validPath.length) listScroll.current = document.querySelector('.content')?.scrollTop || 0
+    setPath(newPath)
+  }
+
   if (openId && list) {
     return (
       <ItemDetail
@@ -54,7 +65,7 @@ export default function Shopping() {
     const chain = []
     for (let cur = item; cur; cur = cur.parentId ? items.find((i) => i.id === cur.parentId) : null) chain.unshift(cur.id)
     setListId(item.listId)
-    setPath(chain)
+    openFromList(chain)
   }
 
   const ensureList = () => {
@@ -95,7 +106,7 @@ export default function Shopping() {
           <AddBar placeholder={`Добавить в «${list.name}»`}
             onAdd={(name, groupId, explicit) => addListItem({ listId: list.id, name, groupId, explicitGroup: explicit })} />
           <ItemRows items={rootItems} all={listItems} groupsById={groupsById}
-            onOpen={(id) => setPath([id])} empty="Список пуст. Добавьте продукт выше или нажмите на продукт в карусели." />
+            onOpen={(id) => openFromList([id])} empty="Список пуст. Добавьте продукт выше или нажмите на продукт в карусели." />
         </section>
       ) : (
         <div className="empty-state">

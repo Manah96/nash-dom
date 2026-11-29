@@ -3,7 +3,7 @@ import { cloudEnabled, useStatus } from './store'
 import { recolorUnknown, seedDefaults } from './data'
 
 const RECOLOR_FLAG = 'nd.recolor.v1'
-import { Icon } from './components/ui'
+import { Icon, scrollContentTop } from './components/ui'
 import { refreshSubscription } from './push'
 import Shopping from './pages/Shopping'
 import Expenses from './pages/Expenses'
@@ -44,7 +44,7 @@ export default function App() {
       <main className="content"><Page key={tab} /></main>
       <nav className="tabbar">
         {TABS.map((t) => (
-          <button key={t.key} className={tab === t.key ? 'on' : ''} onClick={() => { setTab(t.key); window.scrollTo(0, 0) }}>
+          <button key={t.key} className={tab === t.key ? 'on' : ''} onClick={() => { setTab(t.key); scrollContentTop() }}>
             <Icon name={t.icon} size={24} stroke={1.8} />
             <span>{t.title}</span>
           </button>
