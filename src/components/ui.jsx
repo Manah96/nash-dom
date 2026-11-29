@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { C, norm, resolveGroup, sortedGroups } from '../data'
 import { useCollection } from '../store'
 
@@ -75,21 +75,60 @@ export function useGroups() {
   }, [groups])
 }
 
+const PICKER_ROWS = 2
+
+/** Выбор группы: в свёрнутом виде видно не больше двух строк, остальное — за кнопкой «…». */
 export function GroupPicker({ value, onChange, allowNone = false }) {
   const { groups } = useGroups()
+  const [expanded, setExpanded] = useState(false)
+  const [measured, setMeasured] = useState(null) // { len, count }: сколько вариантов помещается при len вариантах
+  const boxRef = useRef(null)
+  const initialValue = useRef(value)
+
+  // варианты: «Авто», затем выбранная при открытии группа (чтобы её было видно), затем остальные
+  const options = useMemo(() => {
+    const sel = groups.find((g) => g.id === initialValue.current)
+    const rest = groups.filter((g) => g !== sel)
+    return [...(allowNone ? [{ id: null, name: 'Авто', color: '#8E8E93' }] : []), ...(sel ? [sel] : []), ...rest]
+  }, [groups, allowNone])
+
+  // замер устаревает, если изменилось число групп; null — нужно замерить
+  const visible = measured && measured.len === options.length ? measured.count : null
+
+  // замеряем, сколько чипов влезает в PICKER_ROWS строк, оставляя место для «…»
+  useLayoutEffect(() => {
+    if (expanded || visible !== null || !boxRef.current) return
+    const chips = [...boxRef.current.children]
+    const tops = [...new Set(chips.map((c) => c.offsetTop))].sort((a, b) => a - b)
+    const len = options.length
+    if (tops.length <= PICKER_ROWS) { setMeasured({ len, count: len }); return }
+    const limitTop = tops[PICKER_ROWS - 1]
+    const fit = chips.filter((c) => c.offsetTop <= limitTop).length
+    setMeasured({ len, count: Math.max(1, fit - 1) })
+  }, [expanded, visible, options.length])
+
+  const collapsed = !expanded && visible !== null && visible < options.length
+  let shown = expanded || visible === null ? options : options.slice(0, visible)
+  // выбранная группа всегда на виду, даже если в свёрнутом виде она за «…»
+  if (!shown.some((g) => g.id === (value ?? null))) {
+    const sel = options.find((g) => g.id === (value ?? null))
+    if (sel) shown = [...shown.slice(0, -1), sel]
+  }
+
   return (
-    <div className="group-picker">
-      {allowNone && (
-        <button type="button" className={`gchip ${!value ? 'on' : ''}`} style={{ '--c': '#8E8E93' }} onClick={() => onChange(null)}>
-          Авто
-        </button>
-      )}
-      {groups.map((g) => (
-        <button type="button" key={g.id} className={`gchip ${value === g.id ? 'on' : ''}`} style={{ '--c': g.color }}
+    <div className="group-picker" ref={boxRef}>
+      {shown.map((g) => (
+        <button type="button" key={g.id ?? 'auto'} className={`gchip ${(value ?? null) === g.id ? 'on' : ''}`} style={{ '--c': g.color }}
           onClick={() => onChange(g.id)}>
-          <span className="dot" />{g.name}
+          {g.id && <span className="dot" />}{g.name}
         </button>
       ))}
+      {collapsed && (
+        <button type="button" className="gchip more" onClick={() => setExpanded(true)} aria-label="Показать все группы">…</button>
+      )}
+      {expanded && visible !== null && visible < options.length && (
+        <button type="button" className="gchip more" onClick={() => setExpanded(false)} aria-label="Свернуть">Свернуть</button>
+      )}
     </div>
   )
 }

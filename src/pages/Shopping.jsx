@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { useCollection, put, update, remove, getCollection } from '../store'
 import {
   C, PALETTE, NO_GROUP_COLOR, norm, groupColor, createList, addListItem, setItemDone, deleteListItem,
-  deleteList, deleteDoneItems, uncheckAll, childrenOf, progress, findProduct, resolveGroup, setItemGroup, sortItems,
+  deleteList, deleteDoneItems, uncheckAll, childrenOf, progress, findProduct, resolveGroup, setItemGroup, sortItems, untouchProduct,
 } from '../data'
 import { AddBar, Check, Field, GroupPicker, Icon, Sheet, confirmAction, useGroups } from '../components/ui'
 
 const LS_LIST = 'nd.currentList'
+const FREQUENT_LIMIT = 10 // сколько продуктов показывать в «Часто покупаю»
+const MIN_USES = 2 // купленное один раз туда не попадает
 
 export default function Shopping() {
   const lists = useCollection(C.lists)
@@ -210,7 +212,11 @@ function toggleFromCarousel(inList, ensureList, name, groupId) {
   const existing = inList.get(norm(name))
   if (existing) {
     const hasKids = getCollection(C.listItems).some((i) => i.parentId === existing.id)
-    if (!hasKids) deleteListItem(existing.id)
+    if (!hasKids) {
+      // повторное нажатие отменяет добавление — и не засчитывается как покупка
+      deleteListItem(existing.id)
+      untouchProduct(name)
+    }
     return
   }
   addListItem({ listId: ensureList(), name, groupId, explicitGroup: false })
@@ -250,7 +256,11 @@ function Frequent({ rootItems, groupsById, ensureList, onEdit }) {
   const { groups } = useGroups()
   const inList = useInList(rootItems)
   const segments = useMemo(() => {
-    const shown = products.filter((p) => p.pinned || (p.uses || 0) >= 2)
+    // закреплённые вручную + самые покупаемые, всего не больше FREQUENT_LIMIT
+    const byUses = (a, b) => (b.uses || 0) - (a.uses || 0) || a.name.localeCompare(b.name, 'ru')
+    const pinned = products.filter((p) => p.pinned).sort(byUses)
+    const top = products.filter((p) => !p.pinned && (p.uses || 0) >= MIN_USES).sort(byUses)
+    const shown = [...pinned, ...top].slice(0, FREQUENT_LIMIT)
     const byGroup = new Map()
     for (const p of shown) {
       const key = groupsById.has(p.groupId) ? p.groupId : '__none'
@@ -272,7 +282,7 @@ function Frequent({ rootItems, groupsById, ensureList, onEdit }) {
       </div>
       <div className="scroller segments">
         {segments.length === 0 && (
-          <p className="hint">Здесь появятся продукты, которые вы покупаете чаще одного раза или добавите сами.</p>
+          <p className="hint">Здесь появятся {FREQUENT_LIMIT} продуктов, которые вы покупаете чаще всего.</p>
         )}
         {segments.map(({ group, products: ps }) => (
           <div key={group.id} className="segment" style={{ '--c': group.color }}>
@@ -395,7 +405,7 @@ function ProductsTab() {
 
   return (
     <>
-      <p className="hint">В карусели показываются продукты, отмеченные «Показывать всегда», и те, что вы добавляли в список хотя бы 2 раза.</p>
+      <p className="hint">В карусели — {FREQUENT_LIMIT} продуктов, которые вы покупаете чаще всего (цифра справа — сколько раз). Отметка «Показывать всегда» закрепляет продукт: он занимает одно из {FREQUENT_LIMIT} мест в любом случае.</p>
       <AddBar placeholder="Добавить продукт" onAdd={(name, groupId) => {
         const existing = findProduct(name)
         if (existing) update(existing.id, { pinned: true, ...(groupId ? { groupId } : {}) })

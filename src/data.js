@@ -104,6 +104,12 @@ export function touchProduct(name, groupId, explicitGroup) {
   }
 }
 
+/** Отменить подсчёт покупки (продукт убрали из списка сразу после добавления). */
+export function untouchProduct(name) {
+  const p = findProduct(name)
+  if (p && (p.uses || 0) > 0) update(p.id, { uses: p.uses - 1 })
+}
+
 /** Группа по словарю, если такая группа существует (её могли удалить). */
 function dictionaryGroup(name) {
   const g = guessGroup(name)

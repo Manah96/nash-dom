@@ -141,10 +141,11 @@ select.input { appearance: none; -webkit-appearance: none; }
 .suggest .chip { padding: 6px 10px; font-size: 14px; }
 .sheet .addbar { border: 0; background: var(--fill); border-radius: 12px; margin: 10px 0; }
 
-.group-picker { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 2px; }
-.gchip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; font-size: 14px;
+.group-picker { display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 0; }
+.gchip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 999px; font-size: 13.5px;
   background: var(--fill); border: 1.5px solid transparent; }
 .gchip.on { background: color-mix(in srgb, var(--c) 18%, var(--card)); border-color: var(--c); font-weight: 600; }
+.gchip.more { color: var(--accent); font-weight: 700; min-width: 44px; justify-content: center; }
 
 /* ---------- список покупок ---------- */
 .list-card { margin-bottom: 14px; }
