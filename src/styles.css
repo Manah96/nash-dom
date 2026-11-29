@@ -44,7 +44,7 @@ h1, h2, h3, p { margin: 0; }
 /* Документ не прокручивается: прокручивается только .content внутри закреплённого .app.
    Так iOS не «уводит» нижнюю панель при прокрутке и после закрытия клавиатуры. */
 .app { position: fixed; inset: 0; overflow: hidden; }
-.content { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch;
+.content { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior-y: contain;
   padding: calc(var(--safe-top) + 8px) 16px calc(var(--tabbar-h) + var(--safe-bottom) + 24px); }
 .content > * { max-width: 640px; margin-left: auto; margin-right: auto; }
 .splash { min-height: 100dvh; background: var(--bg); }

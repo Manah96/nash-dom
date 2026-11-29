@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { C, norm, resolveGroup, sortedGroups } from '../data'
 import { useCollection } from '../store'
 
@@ -51,7 +52,9 @@ export function Sheet({ title, onClose, children, footer }) {
       document.body.classList.remove('noscroll')
     }
   }, [onClose])
-  return (
+  // рисуем прямо в <body>, поверх всего приложения: внутри прокручиваемой области Safari
+  // показывал нижнюю панель вкладок поверх окна
+  return createPortal(
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
@@ -61,7 +64,8 @@ export function Sheet({ title, onClose, children, footer }) {
         <div className="sheet-body">{children}</div>
         {footer && <div className="sheet-foot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
