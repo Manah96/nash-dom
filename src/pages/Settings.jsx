@@ -1,5 +1,11 @@
 import { useRef, useState } from 'react'
 import { cloudEnabled, exportData, importData, signIn, signOut, signUp, syncNow, useStatus } from '../store'
+import { SUPABASE_URL } from '../config'
+
+// Ссылка на панель проекта Supabase (там кнопка Restore project, если база уснула)
+const DASHBOARD_URL = cloudEnabled
+  ? `https://supabase.com/dashboard/project/${new URL(SUPABASE_URL).hostname.split('.')[0]}`
+  : null
 
 const STATE_TEXT = {
   local: 'Только на этом устройстве',
@@ -45,6 +51,13 @@ export default function Settings() {
           <span>{STATE_TEXT[status.state]}</span>
         </div>
         {status.error && <p className="error">{status.error}</p>}
+        {status.state === 'error' && DASHBOARD_URL && (
+          <div className="wake-box">
+            <p>Если интернет работает, а синхронизации нет, скорее всего база уснула: Supabase усыпляет бесплатные проекты, которыми не пользовались неделю. Данные на телефоне в сохранности.</p>
+            <p>Откройте панель, войдите в аккаунт Supabase и нажмите <b>Restore project</b>. Через пару минут всё синхронизируется само.</p>
+            <a className="btn primary wide" href={DASHBOARD_URL} target="_blank" rel="noopener noreferrer">Разбудить базу в Supabase</a>
+          </div>
+        )}
         {!cloudEnabled && (
           <p className="hint">Облачная база ещё не подключена: данные хранятся только на этом телефоне. После подключения Supabase всё, что вы успели внести, отправится в облако.</p>
         )}
@@ -56,6 +69,9 @@ export default function Settings() {
               <button className="btn" onClick={() => syncNow()}>Синхронизировать</button>
               <button className="btn danger" onClick={() => signOut()}>Выйти</button>
             </div>
+            {status.state !== 'error' && (
+              <a className="link-btn panel-link" href={DASHBOARD_URL} target="_blank" rel="noopener noreferrer">Открыть панель Supabase ↗</a>
+            )}
           </>
         )}
       </section>
