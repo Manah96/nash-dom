@@ -240,6 +240,20 @@ select.input { appearance: none; -webkit-appearance: none; }
 .summary-row strong { font-size: 22px; font-variant-numeric: tabular-nums; }
 .summary-row.extra { color: var(--red); margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .summary-row.extra strong { font-size: 19px; }
+.summary-split { font-size: 13px; color: var(--muted); text-align: right; margin: -2px 0 4px; font-variant-numeric: tabular-nums; }
+.rate-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 10px; padding-top: 10px;
+  border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); text-align: left; }
+.rate-row.warn { color: var(--red); }
+.rate-edit { color: var(--accent); font-size: 15px; }
+.rate-info { display: flex; flex-direction: column; gap: 4px; margin: 8px 4px 0; }
+.rate-note { margin: 8px 4px 0; }
+.amount-row { display: flex; gap: 8px; align-items: stretch; }
+.amount-row .input { flex: 1; min-width: 0; }
+.currency-switch { flex: none; margin: 0; width: 104px; }
+.currency-switch button { font-size: 17px; font-weight: 600; padding: 6px 0; }
+.amount-hint { display: block; margin: 6px 4px 0; }
+.expense-amount { display: flex; flex-direction: column; align-items: flex-end; }
+.expense-conv { font-size: 12px; font-weight: 400; color: var(--muted); }
 .progress { height: 6px; border-radius: 3px; background: var(--fill); overflow: hidden; margin: 8px 0 4px; }
 .progress span { display: block; height: 100%; background: var(--green); border-radius: 3px; transition: width 0.3s; }
 

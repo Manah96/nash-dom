@@ -1,17 +1,21 @@
-import { useMemo, useState } from 'react'
-import { useCollection, put, update, remove } from '../store'
+import { useEffect, useMemo, useState } from 'react'
+import { useCollection, useStatus, put, update, remove } from '../store'
 import {
-  C, BLOCKS, money, parseAmount, currentMonth, shiftMonth, monthLabel, monthGenitive,
-  copyExpensesFromMonth, expenseTotals,
+  C, BLOCKS, CURRENCIES, money, parseAmount, currentMonth, shiftMonth, monthLabel, monthGenitive,
+  copyExpensesFromMonth, expenseTotals, toRub, monthRate, ensureMonthRate, fetchCbrRate, setMonthRate, formatRate,
 } from '../data'
 import { Check, Field, Icon, Sheet, confirmAction } from '../components/ui'
 
 const LS_MONTH = 'nd.month'
+const LS_CURRENCY = 'nd.currency' // валюта, выбранная в прошлый раз — по умолчанию для новой позиции
 
 export default function Expenses() {
   const all = useCollection(C.expenses)
+  const rates = useCollection(C.rates)
+  const status = useStatus()
   const [month, setMonthState] = useState(() => sessionStorage.getItem(LS_MONTH) || currentMonth())
   const [editing, setEditing] = useState(null) // { block } для новой позиции или { item }
+  const [editingRate, setEditingRate] = useState(false)
 
   const setMonth = (m) => {
     setMonthState(m)
@@ -26,10 +30,22 @@ export default function Expenses() {
     return m
   }, [items])
 
-  // сводка
-  const needed = expenseTotals(items).total
-  const spent = expenseTotals(items.filter((e) => e.block !== 'extra')).done
-  const extraSpent = expenseTotals(byBlock.extra).done
+  // курс месяца: при первом открытии текущего (или будущего) месяца подставляется курс ЦБ на сегодня
+  const rate = monthRate(rates, month)
+  const k = rate?.kztPerRub || 0
+  const hasKzt = items.some((e) => e.currency === 'KZT')
+  const ready = status.state === 'synced' || status.state === 'local' // ждём облако, чтобы не перебить курс второго телефона
+  useEffect(() => {
+    if (!ready || rate?.own) return
+    if (month < currentMonth() && !hasKzt) return
+    ensureMonthRate(month).catch(() => { /* нет сети — попробуем при следующем открытии */ })
+  }, [ready, month, rate?.own, hasKzt])
+
+  // сводка (в рублях)
+  const totals = expenseTotals(items, k)
+  const needed = totals.total
+  const spent = expenseTotals(items.filter((e) => e.block !== 'extra'), k).done
+  const extraSpent = expenseTotals(byBlock.extra, k).done
 
   // последний месяц с данными до текущего — чтобы предложить перенос
   const prevWithData = useMemo(() => {
@@ -55,6 +71,11 @@ export default function Expenses() {
           <span>Необходимая сумма</span>
           <strong>{money(needed)}</strong>
         </div>
+        {totals.byCurrency.KZT > 0 && (
+          <div className="summary-split">
+            из них {money(totals.byCurrency.RUB)} + {money(totals.byCurrency.KZT, 'KZT')}
+          </div>
+        )}
         <div className="summary-row">
           <span>Потрачено</span>
           <strong>{money(spent)}</strong>
@@ -64,6 +85,14 @@ export default function Expenses() {
           <span>Доп. траты</span>
           <strong>{money(extraSpent)}</strong>
         </div>
+        <button className={`rate-row ${hasKzt && !k ? 'warn' : ''}`} onClick={() => setEditingRate(true)}>
+          <span>
+            {k
+              ? <>Курс месяца: 1 ₽ = {formatRate(k)} ₸{!rate.own && ' (прошлого месяца)'}</>
+              : hasKzt ? 'Нет курса — тенге не посчитаны. Указать' : 'Курс месяца: не загружен'}
+          </span>
+          <span className="rate-edit" aria-hidden="true">✎</span>
+        </button>
       </section>
 
       {prevWithData && (
@@ -77,20 +106,21 @@ export default function Expenses() {
       )}
 
       {BLOCKS.map((b) => (
-        <ExpenseBlock key={b.key} block={b} items={byBlock[b.key]}
+        <ExpenseBlock key={b.key} block={b} items={byBlock[b.key]} kztPerRub={k}
           onAdd={() => setEditing({ block: b.key })} onEdit={(item) => setEditing({ item })} />
       ))}
 
       {editing && (
-        <ExpenseSheet month={month} editing={editing} onClose={() => setEditing(null)}
+        <ExpenseSheet month={month} editing={editing} kztPerRub={k} onClose={() => setEditing(null)}
           nextOrder={Math.max(0, ...items.map((e) => e.order || 0)) + 1} />
       )}
+      {editingRate && <RateSheet month={month} rate={rate} onClose={() => setEditingRate(false)} />}
     </div>
   )
 }
 
-function ExpenseBlock({ block, items, onAdd, onEdit }) {
-  const { total, done } = expenseTotals(items)
+function ExpenseBlock({ block, items, kztPerRub, onAdd, onEdit }) {
+  const { total, done } = expenseTotals(items, kztPerRub)
   return (
     <section className={`card block ${block.extra ? 'block-extra' : ''}`}>
       <div className="block-head">
@@ -109,7 +139,10 @@ function ExpenseBlock({ block, items, onAdd, onEdit }) {
               {e.name}
               {e.excluded && <span className="tag">не учитывается</span>}
             </span>
-            <span className="expense-amount">{money(e.amount)}</span>
+            <span className="expense-amount">
+              {money(e.amount, e.currency)}
+              {e.currency === 'KZT' && kztPerRub > 0 && <span className="expense-conv">≈ {money(Math.round(toRub(e, kztPerRub)))}</span>}
+            </span>
           </li>
         ))}
       </ul>
@@ -118,21 +151,26 @@ function ExpenseBlock({ block, items, onAdd, onEdit }) {
   )
 }
 
-function ExpenseSheet({ month, editing, onClose, nextOrder }) {
+function ExpenseSheet({ month, editing, kztPerRub, onClose, nextOrder }) {
   const item = editing.item
   const [name, setName] = useState(item?.name || '')
   const [amount, setAmount] = useState(item ? String(item.amount ?? '') : '')
+  const [currency, setCurrency] = useState(item?.currency || localStorage.getItem(LS_CURRENCY) || 'RUB')
   const [excluded, setExcluded] = useState(!!item?.excluded)
   const [block, setBlock] = useState(item?.block || editing.block)
   const valid = name.trim() && amount.trim() !== '' && Number.isFinite(Number(amount.replace(/\s/g, '').replace(',', '.')))
 
   const save = () => {
     if (!valid) return
-    const data = { name: name.trim(), amount: parseAmount(amount), excluded, block }
+    const data = { name: name.trim(), amount: parseAmount(amount), currency, excluded, block }
     if (item) update(item.id, data)
     else put(C.expenses, { ...data, month, done: false, order: nextOrder })
+    localStorage.setItem(LS_CURRENCY, currency)
     onClose()
   }
+
+  const preview = currency === 'KZT' && amount.trim() && kztPerRub > 0
+    ? toRub({ amount: parseAmount(amount), currency }, kztPerRub) : null
 
   return (
     <Sheet title={item ? 'Позиция' : 'Новая позиция'} onClose={onClose}>
@@ -140,9 +178,20 @@ function ExpenseSheet({ month, editing, onClose, nextOrder }) {
         <Field label="Название">
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Например, квартплата" autoFocus={!item} />
         </Field>
-        <Field label="Сумма, ₽">
-          <input className="input" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0" />
-        </Field>
+        <div className="field">
+          <span className="field-label">Сумма</span>
+          <div className="amount-row">
+            <input className="input" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0"
+              aria-label="Сумма" />
+            <div className="segmented currency-switch" role="group" aria-label="Валюта">
+              {Object.entries(CURRENCIES).map(([code, sign]) => (
+                <button type="button" key={code} className={currency === code ? 'on' : ''} onClick={() => setCurrency(code)}
+                  aria-pressed={currency === code} aria-label={code === 'RUB' ? 'Рубли' : 'Тенге'}>{sign}</button>
+              ))}
+            </div>
+          </div>
+          {preview !== null && <span className="hint amount-hint">≈ {money(Math.round(preview))} по курсу месяца</span>}
+        </div>
         <Field label="Блок">
           <select className="input" value={block} onChange={(e) => setBlock(e.target.value)}>
             {BLOCKS.map((b) => <option key={b.key} value={b.key}>{b.title}</option>)}
@@ -158,6 +207,64 @@ function ExpenseSheet({ month, editing, onClose, nextOrder }) {
               if (confirmAction(`Удалить «${item.name}»?`)) { remove(item.id); onClose() }
             }}><Icon name="trash" size={18} /></button>
           )}
+          <button type="button" className="btn" onClick={onClose}>Отмена</button>
+          <button className="btn primary" disabled={!valid}>Сохранить</button>
+        </div>
+      </form>
+    </Sheet>
+  )
+}
+
+function RateSheet({ month, rate, onClose }) {
+  const [value, setValue] = useState(rate?.kztPerRub ? formatRate(rate.kztPerRub) : '')
+  const [cbr, setCbr] = useState(null) // точный курс ЦБ, если подставили кнопкой
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  // в поле курс округлён до сотых; если его не меняли — сохраняем точное значение
+  const exact = cbr && value === formatRate(cbr.kztPerRub) ? cbr.kztPerRub
+    : rate?.kztPerRub && value === formatRate(rate.kztPerRub) ? rate.kztPerRub : null
+  const k = exact ?? parseAmount(value)
+  const valid = k > 0
+
+  const save = () => {
+    if (!valid) return
+    if (cbr && exact === cbr.kztPerRub) setMonthRate(month, cbr.kztPerRub, 'cbr', cbr.date)
+    else if (!(rate?.own && exact === rate.kztPerRub)) setMonthRate(month, k)
+    onClose()
+  }
+
+  const loadCbr = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const r = await fetchCbrRate()
+      setCbr(r)
+      setValue(formatRate(r.kztPerRub))
+    } catch {
+      setError('Не удалось получить курс — проверьте интернет или введите вручную.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <Sheet title={`Курс: ${monthLabel(month).toLowerCase()}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); save() }}>
+        <Field label="Сколько тенге в 1 рубле">
+          <input className="input" value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" placeholder="Например, 6,5" />
+        </Field>
+        <div className="rate-info">
+          {valid && <span className="hint">10 000 ₸ ≈ {money(Math.round(10000 / k))}</span>}
+          {rate?.own && rate.date && (
+            <span className="hint">Сейчас: {rate.source === 'manual' ? 'введён вручную' : 'курс ЦБ'} от {rate.date.split('-').reverse().join('.')}</span>
+          )}
+          {error && <span className="hint error">{error}</span>}
+        </div>
+        <button type="button" className="btn wide" onClick={loadCbr} disabled={loading}>
+          {loading ? 'Загружаю…' : 'Подставить курс ЦБ на сегодня'}
+        </button>
+        <p className="hint rate-note">Курс общий для всего месяца, поэтому итоги прошлых месяцев не меняются.</p>
+        <div className="row-actions">
           <button type="button" className="btn" onClick={onClose}>Отмена</button>
           <button className="btn primary" disabled={!valid}>Сохранить</button>
         </div>

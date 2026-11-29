@@ -9,7 +9,8 @@ export const C = {
   reminders: 'reminders', // «не забыть»: { name, groupId, order }
   lists: 'lists', // { name, order, sort: 'added' | 'group' }
   listItems: 'listItems', // { listId, parentId, name, groupId, note, done, order }
-  expenses: 'expenses', // { month: 'YYYY-MM', block, name, amount, done, excluded, order }
+  expenses: 'expenses', // { month: 'YYYY-MM', block, name, amount, currency: 'RUB' | 'KZT', done, excluded, order }
+  rates: 'rates', // курс месяца, id rate-YYYY-MM: { month, kztPerRub, source: 'cbr' | 'manual', date }
 }
 
 export const PALETTE = [
@@ -48,7 +49,8 @@ export const BLOCKS = [
 // ---------- форматирование ----------
 
 const moneyFmt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
-export const money = (n) => `${moneyFmt.format(Math.round((Number(n) || 0) * 100) / 100)} ₽`
+export const CURRENCIES = { RUB: '₽', KZT: '₸' }
+export const money = (n, currency = 'RUB') => `${moneyFmt.format(Math.round((Number(n) || 0) * 100) / 100)} ${CURRENCIES[currency] || '₽'}`
 
 export function parseAmount(s) {
   const n = Number(String(s ?? '').replace(/\s/g, '').replace(',', '.'))
@@ -272,16 +274,73 @@ export function copyExpensesFromMonth(from, to) {
   const src = getCollection(C.expenses).filter((e) => e.month === from && e.block !== 'extra')
   batch(() => {
     for (const e of src) {
-      put(C.expenses, { month: to, block: e.block, name: e.name, amount: e.amount, done: false, excluded: !!e.excluded, order: e.order })
+      put(C.expenses, {
+        month: to, block: e.block, name: e.name, amount: e.amount, currency: e.currency || 'RUB',
+        done: false, excluded: !!e.excluded, order: e.order,
+      })
     }
   })
   return src.length
 }
 
-export function expenseTotals(items) {
-  const counted = items.filter((e) => !e.excluded)
-  const sum = (arr) => arr.reduce((s, e) => s + (Number(e.amount) || 0), 0)
-  return { total: sum(counted), done: sum(counted.filter((e) => e.done)) }
+/** Сумма позиции в рублях по курсу месяца (kztPerRub — сколько тенге в 1 рубле). Без курса тенге не считаются. */
+export function toRub(e, kztPerRub) {
+  const amount = Number(e.amount) || 0
+  if ((e.currency || 'RUB') === 'RUB') return amount
+  return kztPerRub > 0 ? amount / kztPerRub : 0
 }
+
+/** Итоги в рублях, плюс разбивка по валютам (в исходных деньгах) — для строки «из них … ₽ + … ₸». */
+export function expenseTotals(items, kztPerRub) {
+  const counted = items.filter((e) => !e.excluded)
+  const sum = (arr) => arr.reduce((s, e) => s + toRub(e, kztPerRub), 0)
+  const byCurrency = { RUB: 0, KZT: 0 }
+  for (const e of counted) byCurrency[e.currency || 'RUB'] += Number(e.amount) || 0
+  // после пересчёта тенге копейки ничего не значат — округляем до рубля
+  const round = byCurrency.KZT ? Math.round : (n) => n
+  return { total: round(sum(counted)), done: round(sum(counted.filter((e) => e.done))), byCurrency }
+}
+
+// ---------- курс месяца ----------
+
+export const rateId = (month) => `rate-${month}`
+
+/** Курс месяца: свой, иначе ближайший более ранний (как временный). */
+export function monthRate(rates, month) {
+  const own = rates.find((r) => r.month === month && r.kztPerRub > 0)
+  if (own) return { ...own, own: true }
+  const earlier = rates.filter((r) => r.month < month && r.kztPerRub > 0).sort((a, b) => (a.month < b.month ? 1 : -1))[0]
+  return earlier ? { ...earlier, own: false } : null
+}
+
+/** Курс тенге по Центробанку: сколько тенге в 1 рубле. Запасной источник — open.er-api.com. */
+export async function fetchCbrRate() {
+  try {
+    const r = await fetch('https://www.cbr-xml-daily.ru/daily_json.js', { cache: 'no-store' })
+    const j = await r.json()
+    const v = j?.Valute?.KZT
+    if (v?.Value > 0) return { kztPerRub: v.Nominal / v.Value, date: String(j.Date || '').slice(0, 10), source: 'cbr' }
+  } catch { /* пробуем запасной */ }
+  const r = await fetch('https://open.er-api.com/v6/latest/RUB', { cache: 'no-store' })
+  const j = await r.json()
+  const k = j?.rates?.KZT
+  if (!(k > 0)) throw new Error('Курс не получен')
+  return { kztPerRub: k, date: new Date((j.time_last_update_unix || Date.now() / 1000) * 1000).toISOString().slice(0, 10), source: 'cbr' }
+}
+
+/** Подставить курс месяца автоматически. Пишется с минимальной датой — ручная правка всегда важнее. */
+export async function ensureMonthRate(month) {
+  if (getRecord(rateId(month))) return
+  const rate = await fetchCbrRate()
+  seed(C.rates, rateId(month), { month, ...rate })
+}
+
+/** Сохранить курс вручную (или обновить по ЦБ по кнопке). */
+export function setMonthRate(month, kztPerRub, source = 'manual', date = new Date().toISOString().slice(0, 10)) {
+  put(C.rates, { month, kztPerRub, source, date }, rateId(month))
+}
+
+const rateFmt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
+export const formatRate = (k) => rateFmt.format(k)
 
 export { newId }
