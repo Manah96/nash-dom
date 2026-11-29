@@ -59,6 +59,15 @@ create policy records_update on public.records
   for update to authenticated using (public.is_allowed()) with check (public.is_allowed());
 -- удаления строк нет: приложение помечает записи deleted = true
 
+-- Явные права для Data API (нужны, если при создании проекта не включено
+-- «Grant API access to new tables automatically»). Анонимным пользователям — ничего.
+revoke all on public.records from anon;
+revoke all on public.allowed_emails from anon, authenticated;
+grant usage on schema public to authenticated;
+grant select, insert, update on public.records to authenticated;
+revoke execute on function public.is_allowed() from public, anon;
+grant execute on function public.is_allowed() to authenticated;
+
 -- Мгновенные обновления на втором телефоне
 do $$
 begin
