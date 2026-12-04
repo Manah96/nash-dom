@@ -97,10 +97,10 @@ export default function Shopping() {
         <button className="tab-chip add" onClick={() => setSheet('new-list')}><Icon name="plus" size={16} stroke={2.5} />Список</button>
       </div>
 
+      <StockEntry rootItems={rootItems} onOpen={() => setSheet('stock')} />
       <Reminders rootItems={rootItems} allItems={items} groupsById={groupsById} ensureList={ensureList}
         onEdit={() => setSheet('reminders')} onOpenItem={openItem} />
       <Frequent rootItems={rootItems} groupsById={groupsById} ensureList={ensureList} onEdit={() => setSheet('catalog')} />
-      <StockEntry rootItems={rootItems} onOpen={() => setSheet('stock')} />
 
       {list ? (
         <section className="card list-card">
