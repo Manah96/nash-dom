@@ -8,10 +8,12 @@ import { Icon, scrollContentTop } from './components/ui'
 import { refreshSubscription } from './push'
 import Shopping from './pages/Shopping'
 import Expenses from './pages/Expenses'
+import Recipes from './pages/Recipes'
 import Settings, { Login } from './pages/Settings'
 
 const TABS = [
   { key: 'shop', title: 'Покупки', icon: 'cart', Page: Shopping },
+  { key: 'recipes', title: 'Рецепты', icon: 'book', Page: Recipes },
   { key: 'money', title: 'Траты', icon: 'wallet', Page: Expenses },
   { key: 'settings', title: 'Настройки', icon: 'gear', Page: Settings },
 ]
