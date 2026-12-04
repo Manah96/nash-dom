@@ -289,18 +289,42 @@ function BrowseView({ recipes, onOpenSaved, onPreview }) {
   )
 }
 
+// Загруженные рецепты из «Обзора» помним, пока приложение не закрыто: вернулись на вкладку
+// или снова открыли ту же карточку — рецепт показывается сразу, без повторной загрузки.
+const previewCache = new Map() // ссылка → рецепт
+const SS_PREVIEW_DATA = 'nd.recipePreviewData' // открытый рецепт — на случай, если iPhone выгрузит страницу из памяти
+
+function cachedPreview(url) {
+  if (previewCache.has(url)) return previewCache.get(url)
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(SS_PREVIEW_DATA))
+    if (saved?.url === url) return saved.recipe
+  } catch { /* нет сохранённого */ }
+  return null
+}
+
+function rememberPreview(url, recipe) {
+  previewCache.set(url, recipe)
+  if (previewCache.size > 30) previewCache.delete(previewCache.keys().next().value) // старые забываем
+  try { sessionStorage.setItem(SS_PREVIEW_DATA, JSON.stringify({ url, recipe })) } catch { /* мало места — не страшно */ }
+}
+
 /** Рецепт из «Обзора»: загружается с сайта, сохраняется в книгу по кнопке. */
 function PreviewRecipe({ card, onBack, onSaved }) {
-  const [recipe, setRecipe] = useState(null)
+  const [recipe, setRecipe] = useState(() => cachedPreview(card.url))
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const swipeRef = useSwipeBack(onBack)
   useEffect(() => {
+    if (recipe) return // уже загружен
     let alive = true
     setError('')
-    fetchRecipe(card.url).then((r) => alive && setRecipe(r), (e) => alive && setError(e.message || 'Не удалось загрузить рецепт'))
+    fetchRecipe(card.url).then((r) => {
+      rememberPreview(card.url, r)
+      if (alive) setRecipe(r)
+    }, (e) => alive && setError(e.message || 'Не удалось загрузить рецепт'))
     return () => { alive = false }
-  }, [card.url, attempt])
+  }, [card.url, attempt]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (recipe) return <RecipeDetail recipe={recipe} preview onBack={onBack} onSave={() => onSaved(saveRecipe(recipe))} />
   return (
