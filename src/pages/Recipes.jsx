@@ -304,6 +304,7 @@ function cachedPreview(url) {
 }
 
 function rememberPreview(url, recipe) {
+  preloadRecipeImages(recipe)
   previewCache.set(url, recipe)
   if (previewCache.size > 30) previewCache.delete(previewCache.keys().next().value) // старые забываем
   try { sessionStorage.setItem(SS_PREVIEW_DATA, JSON.stringify({ url, recipe })) } catch { /* мало места — не страшно */ }
@@ -332,7 +333,7 @@ function PreviewRecipe({ card, onBack, onSaved }) {
       <header className="nav-bar">
         <button className="back-btn" onClick={onBack}><Icon name="chevronLeft" size={22} stroke={2.5} /><span>Обзор</span></button>
       </header>
-      {card.image && <RecipeImage src={card.image} className="recipe-hero" />}
+      {card.image && <RecipeImage src={card.image} className="recipe-hero" eager />}
       <h1 className="recipe-title">{card.title}</h1>
       {error ? (
         <>
@@ -347,11 +348,38 @@ function PreviewRecipe({ card, onBack, onSaved }) {
   )
 }
 
-/** Фото с сайта. no-referrer — чтобы сайт не отказывал в показе картинки чужому приложению. */
-function RecipeImage({ src, className, onClick }) {
+// Уже показанные фото держим в памяти, пока приложение открыто: при возврате на вкладку или в «Обзор»
+// iPhone рисует их сразу, а не загружает и распаковывает заново.
+const keptImages = new Map() // ссылка → Image
+const KEEP_MAX = 250
+
+function keepImage(src) {
+  if (!src) return
+  const img = keptImages.get(src)
+  if (img) { keptImages.delete(src); keptImages.set(src, img); return } // свежее — в конец очереди
+  const el = new Image()
+  el.referrerPolicy = 'no-referrer'
+  el.src = src
+  keptImages.set(src, el)
+  if (keptImages.size > KEEP_MAX) keptImages.delete(keptImages.keys().next().value)
+}
+
+/** Загрузить фото рецепта заранее — пока читаете начало, дальние шаги уже готовы. */
+function preloadRecipeImages(recipe) {
+  ;[recipe.image, ...(recipe.steps || []).map((s) => s.image)].forEach(keepImage)
+}
+
+/**
+ * Фото с сайта. no-referrer — чтобы сайт не отказывал в показе картинки чужому приложению.
+ * lazy (грузить, когда долистали) — только для ещё не виденных фото в длинных списках.
+ */
+function RecipeImage({ src, className, onClick, eager = false }) {
   const [failed, setFailed] = useState(false)
   if (!src || failed) return <span className={`${className} no-img`}><Icon name="book" size={28} stroke={1.6} /></span>
-  return <img className={className} src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} onClick={onClick} />
+  return (
+    <img className={className} src={src} alt="" loading={eager || keptImages.has(src) ? 'eager' : 'lazy'} referrerPolicy="no-referrer"
+      onLoad={() => keepImage(src)} onError={() => setFailed(true)} onClick={onClick} />
+  )
 }
 
 // ---------- добавление по ссылке ----------
@@ -422,6 +450,7 @@ function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
 
   // вернулись к рецепту с другой вкладки — открываем там же, где читали
   const scrollKey = recipe.id || recipe.url
+  useEffect(() => { preloadRecipeImages(recipe) }, [scrollKey]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const c = document.querySelector('.content')
     if (!c) return
@@ -462,7 +491,7 @@ function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
         )}
       </header>
 
-      {recipe.image && <RecipeImage src={recipe.image} className="recipe-hero" onClick={() => setZoom(recipe.image)} />}
+      {recipe.image && <RecipeImage src={recipe.image} className="recipe-hero" eager onClick={() => setZoom(recipe.image)} />}
       <h1 className="recipe-title">{recipe.title}</h1>
       <div className="recipe-meta">
         {recipe.time && <span>⏱ {recipe.time}</span>}
@@ -518,7 +547,7 @@ function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
           <ol className="steps">
             {recipe.steps.map((s, i) => (
               <li key={i} className={`step card ${doneSteps.has(i) ? 'done' : ''}`}>
-                {s.image && <RecipeImage src={s.image} className="step-img" onClick={() => setZoom(s.image)} />}
+                {s.image && <RecipeImage src={s.image} className="step-img" eager onClick={() => setZoom(s.image)} />}
                 <div className="step-body" onClick={() => toggle(setDoneSteps)(i)}>
                   <span className="step-num">{doneSteps.has(i) ? <Icon name="check" size={15} stroke={3} /> : i + 1}</span>
                   {s.text && <p className="step-text">{s.text}</p>}
