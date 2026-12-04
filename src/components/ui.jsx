@@ -222,6 +222,9 @@ export function useSwipeBack(onBack) {
   useEffect(() => {
     const el = ref.current
     if (!el) return
+    // слушаем всю область экрана (у страницы по бокам отступы — касание у самого края попадает в них),
+    // а двигаем саму страницу
+    const area = el.closest('.content') || el
     let start = null // { x, y, t }
     let mode = null // null — ещё не ясно, 'swipe' — тянем страницу, 'skip' — обычная прокрутка
     let dx = 0
@@ -260,15 +263,16 @@ export function useSwipeBack(onBack) {
         setTimeout(() => { backRef.current(); setX(0, false) }, 200)
       } else setX(0, true)
     }
-    el.addEventListener('touchstart', onStart, { passive: true })
-    el.addEventListener('touchmove', onMove, { passive: false })
-    el.addEventListener('touchend', onEnd)
-    el.addEventListener('touchcancel', onEnd)
+    area.addEventListener('touchstart', onStart, { passive: true })
+    area.addEventListener('touchmove', onMove, { passive: false })
+    area.addEventListener('touchend', onEnd)
+    area.addEventListener('touchcancel', onEnd)
     return () => {
-      el.removeEventListener('touchstart', onStart)
-      el.removeEventListener('touchmove', onMove)
-      el.removeEventListener('touchend', onEnd)
-      el.removeEventListener('touchcancel', onEnd)
+      area.removeEventListener('touchstart', onStart)
+      area.removeEventListener('touchmove', onMove)
+      area.removeEventListener('touchend', onEnd)
+      area.removeEventListener('touchcancel', onEnd)
+      el.style.transform = ''
     }
   }, [])
   return ref
