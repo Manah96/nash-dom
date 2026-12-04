@@ -2,3 +2,5 @@ node_modules
 dist
 dev-dist
 *.local.*
+public/__fixtures
+public/__samples.json

@@ -6,6 +6,7 @@ const RECOLOR_FLAG = 'nd.recolor.v1'
 const BACK_TO_SHOP_MIN = 10 // через сколько минут в фоне приложение вернётся на «Покупки»
 import { Icon, scrollContentTop } from './components/ui'
 import { refreshSubscription } from './push'
+import { runPhotoQueue } from './photos'
 import Shopping from './pages/Shopping'
 import Expenses from './pages/Expenses'
 import Recipes from './pages/Recipes'
@@ -43,6 +44,8 @@ export default function App() {
   useEffect(() => { if (status.user) refreshSubscription(status.user.id) }, [status.user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { seedDefaults() }, [])
+  // фото рецептов, которые ещё не перенесены в своё хранилище (в т. ч. если сохранение прервали)
+  useEffect(() => { if (status.state === 'synced') runPhotoQueue() }, [status.state])
   // разово перекрасить серые продукты по словарю — после того как подтянулись данные из облака
   useEffect(() => {
     if ((status.state === 'synced' || status.state === 'local') && !localStorage.getItem(RECOLOR_FLAG)) {

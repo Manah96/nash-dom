@@ -1,42 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useCollection, update, remove, put } from '../store'
+import { useCollection, update, put, cloudEnabled } from '../store'
 import { C, norm } from '../data'
 import { Field, Icon, Sheet, confirmAction, scrollContentTop } from '../components/ui'
 import {
   isSection, splitIngredient, scaleQty, fetchRecipe, saveRecipe, currentShoppingList, peekShoppingList, addRecipeToList,
+  SOURCES, browseCatalog, deleteRecipe,
 } from '../recipes'
+import { deviceId, isStoredPhoto, runPhotoQueue, usePhotoQueue } from '../photos'
 
 const SS_OPEN = 'nd.recipe' // открытый рецепт — чтобы вернуться к нему после «Покупок»
+const SS_TAB = 'nd.recipesTab'
 
 export default function Recipes() {
   const recipes = useCollection(C.recipes)
+  const [tab, setTabState] = useState(() => sessionStorage.getItem(SS_TAB) || 'book')
   const [openId, setOpenIdState] = useState(() => sessionStorage.getItem(SS_OPEN))
-  const [query, setQuery] = useState('')
-  const [onlyFav, setOnlyFav] = useState(false)
+  const [preview, setPreview] = useState(null) // карточка из «Обзора»: рецепт ещё не сохранён
   const [sheet, setSheet] = useState(null) // 'add' | { edit: recipe | null }
-  const listScroll = useRef(0)
+  const scrolls = useRef({ book: 0, browse: 0 })
 
+  const content = () => document.querySelector('.content')
+  const rememberScroll = () => { scrolls.current[tab] = content()?.scrollTop || 0 }
+  const setTab = (t) => { rememberScroll(); sessionStorage.setItem(SS_TAB, t); setTabState(t) }
   const setOpenId = (id) => {
-    if (id) {
-      listScroll.current = document.querySelector('.content')?.scrollTop || 0
-      sessionStorage.setItem(SS_OPEN, id)
-    } else sessionStorage.removeItem(SS_OPEN)
+    if (id) { if (!openId && !preview) rememberScroll(); sessionStorage.setItem(SS_OPEN, id) } else sessionStorage.removeItem(SS_OPEN)
     setOpenIdState(id)
   }
-  useEffect(() => {
-    if (openId) scrollContentTop()
-    else document.querySelector('.content')?.scrollTo(0, listScroll.current)
-  }, [openId])
+  const openPreview = (card) => { rememberScroll(); setPreview(card) }
 
   const open = recipes.find((r) => r.id === openId)
-
-  const shown = useMemo(() => {
-    const q = norm(query)
-    return recipes
-      .filter((r) => !onlyFav || r.favorite)
-      .filter((r) => !q || norm(r.title).includes(q) || (r.ingredients || []).some((i) => norm(i).includes(q)))
-      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-  }, [recipes, query, onlyFav])
+  useEffect(() => {
+    if (open || preview) scrollContentTop()
+    else content()?.scrollTo(0, scrolls.current[tab])
+  }, [open?.id, preview, tab]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (open) {
     return (
@@ -46,33 +42,71 @@ export default function Recipes() {
       </>
     )
   }
+  if (preview) {
+    return <PreviewRecipe key={preview.url} card={preview} onBack={() => setPreview(null)}
+      onSaved={(id) => { setPreview(null); setOpenId(id) }} />
+  }
 
   return (
     <div className="page">
       <header className="page-head">
         <h1>Рецепты</h1>
-        <button className="icon-btn" onClick={() => setSheet('add')} aria-label="Добавить рецепт"><Icon name="plus" size={24} stroke={2.2} /></button>
+        <button className="icon-btn" onClick={() => setSheet('add')} aria-label="Добавить рецепт по ссылке"><Icon name="plus" size={24} stroke={2.2} /></button>
       </header>
 
-      {recipes.length > 0 && (
-        <div className="recipe-filters">
-          <input className="input search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Блюдо или продукт"
-            type="search" enterKeyHint="search" />
-          <button className={`tab-chip ${onlyFav ? 'on' : ''}`} onClick={() => setOnlyFav((v) => !v)} aria-pressed={onlyFav}>♥ Избранное</button>
-        </div>
-      )}
+      <div className="segmented">
+        <button className={tab === 'book' ? 'on' : ''} onClick={() => setTab('book')}>Моя книга{recipes.length ? ` · ${recipes.length}` : ''}</button>
+        <button className={tab === 'browse' ? 'on' : ''} onClick={() => setTab('browse')}>Обзор</button>
+      </div>
 
-      {recipes.length === 0 ? (
-        <div className="empty-state">
-          <p>Сохраняйте сюда рецепты с сайтов: без рекламы, с пересчётом порций и кнопкой «В покупки».</p>
-          <button className="btn primary" onClick={() => setSheet('add')}>Добавить рецепт</button>
-        </div>
-      ) : shown.length === 0 ? (
-        <p className="hint pad">Ничего не найдено.</p>
-      ) : (
+      {tab === 'book'
+        ? <BookView recipes={recipes} onOpen={setOpenId} onAdd={() => setSheet('add')} onBrowse={() => setTab('browse')} />
+        : <BrowseView recipes={recipes} onOpenSaved={setOpenId} onPreview={openPreview} />}
+
+      {sheet === 'add' && (
+        <AddRecipeSheet onClose={() => setSheet(null)} onManual={() => setSheet({ edit: null })}
+          onAdded={(id) => { setSheet(null); setOpenId(id) }} />
+      )}
+      {sheet?.edit === null && (
+        <RecipeEditor recipe={null} onClose={() => setSheet(null)} onSaved={(id) => { setSheet(null); setOpenId(id) }} />
+      )}
+    </div>
+  )
+}
+
+// ---------- моя книга ----------
+
+function BookView({ recipes, onOpen, onAdd, onBrowse }) {
+  const [query, setQuery] = useState('')
+  const [onlyFav, setOnlyFav] = useState(false)
+  const shown = useMemo(() => {
+    const q = norm(query)
+    return recipes
+      .filter((r) => !onlyFav || r.favorite)
+      .filter((r) => !q || norm(r.title).includes(q) || (r.ingredients || []).some((i) => norm(i).includes(q)))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+  }, [recipes, query, onlyFav])
+
+  if (!recipes.length) {
+    return (
+      <div className="empty-state">
+        <p>Здесь будут ваши рецепты. Найдите что-нибудь в «Обзоре» или добавьте по ссылке с любого кулинарного сайта.</p>
+        <button className="btn primary" onClick={onBrowse}>Открыть обзор</button>
+        <button className="link-btn manual-link" onClick={onAdd}>Добавить по ссылке</button>
+      </div>
+    )
+  }
+  return (
+    <>
+      <div className="recipe-filters">
+        <input className="input search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Блюдо или продукт"
+          type="search" enterKeyHint="search" />
+        <button className={`tab-chip ${onlyFav ? 'on' : ''}`} onClick={() => setOnlyFav((v) => !v)} aria-pressed={onlyFav}>♥ Избранное</button>
+      </div>
+      {shown.length === 0 ? <p className="hint pad">Ничего не найдено.</p> : (
         <div className="recipe-grid">
           {shown.map((r) => (
-            <button key={r.id} className="recipe-card" onClick={() => setOpenId(r.id)}>
+            <button key={r.id} className="recipe-card" onClick={() => onOpen(r.id)}>
               <RecipeImage src={r.image} className="recipe-card-img" />
               <span className="recipe-card-body">
                 <span className="recipe-card-title">{r.title}</span>
@@ -85,14 +119,150 @@ export default function Recipes() {
           ))}
         </div>
       )}
+    </>
+  )
+}
 
-      {sheet === 'add' && (
-        <AddRecipeSheet onClose={() => setSheet(null)} onManual={() => setSheet({ edit: null })}
-          onAdded={(id) => { setSheet(null); setOpenId(id) }} />
-      )}
-      {sheet?.edit === null && (
-        <RecipeEditor recipe={null} onClose={() => setSheet(null)} onSaved={(id) => { setSheet(null); setOpenId(id) }} />
-      )}
+// ---------- обзор сайтов ----------
+
+const LS_SOURCE = 'nd.browse.source'
+const browseCache = new Map() // «сайт|раздел» → { items, page, hasMore } — чтобы после рецепта список был на месте
+
+function BrowseView({ recipes, onOpenSaved, onPreview }) {
+  const [source, setSourceState] = useState(() => localStorage.getItem(LS_SOURCE) || SOURCES[0].key)
+  const src = SOURCES.find((s) => s.key === source) || SOURCES[0]
+  const [section, setSectionState] = useState(() => localStorage.getItem(`nd.browse.${src.key}`) || src.sections[0][0])
+  const key = `${src.key}|${section}`
+  const [data, setData] = useState(() => browseCache.get(key) || { items: [], page: 0, hasMore: true })
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const keyRef = useRef(key)
+  const busy = useRef(null) // раздел, который сейчас грузится
+  const sentinel = useRef(null)
+  const savedByUrl = useMemo(() => new Map(recipes.filter((r) => r.url).map((r) => [r.url, r.id])), [recipes])
+
+  const setSource = (s) => {
+    const next = SOURCES.find((x) => x.key === s)
+    localStorage.setItem(LS_SOURCE, s)
+    setSourceState(s)
+    setSectionState(localStorage.getItem(`nd.browse.${s}`) || next.sections[0][0])
+  }
+  const setSection = (sec) => { localStorage.setItem(`nd.browse.${src.key}`, sec); setSectionState(sec) }
+
+  const loadMore = async (from = data) => {
+    const myKey = key
+    if (busy.current === myKey || !from.hasMore) return
+    busy.current = myKey
+    setLoading(true)
+    setError('')
+    try {
+      const res = await browseCatalog(src.key, section, from.page + 1)
+      if (keyRef.current !== myKey) return
+      const seen = new Set(from.items.map((i) => i.url))
+      const next = { items: [...from.items, ...res.items.filter((i) => !seen.has(i.url))], page: from.page + 1, hasMore: res.hasMore }
+      browseCache.set(myKey, next)
+      setData(next)
+    } catch (e) {
+      if (keyRef.current === myKey) setError(e.message || 'Не удалось загрузить')
+    } finally {
+      if (busy.current === myKey) busy.current = null
+      if (keyRef.current === myKey) setLoading(false)
+    }
+  }
+
+  // сменили сайт или раздел — показываем сохранённое или грузим первую страницу
+  useEffect(() => {
+    keyRef.current = key
+    const cached = browseCache.get(key) || { items: [], page: 0, hasMore: true }
+    setData(cached)
+    setLoading(false)
+    setError('')
+    if (!cached.page) loadMore(cached)
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // догружаем, когда долистали до конца
+  useEffect(() => {
+    const el = sentinel.current
+    if (!el) return
+    const io = new IntersectionObserver((entries) => entries[0].isIntersecting && loadMore(),
+      { root: document.querySelector('.content'), rootMargin: '600px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  })
+
+  return (
+    <>
+      <div className="segmented source-switch">
+        {SOURCES.map((s) => (
+          <button key={s.key} className={s.key === src.key ? 'on' : ''} onClick={() => setSource(s.key)}>{s.name}</button>
+        ))}
+      </div>
+      <div className="scroller section-chips">
+        {src.sections.map(([k, title]) => (
+          <button key={k} className={`tab-chip ${k === section ? 'on' : ''}`} onClick={() => setSection(k)}>{title}</button>
+        ))}
+      </div>
+
+      <div className="recipe-grid">
+        {data.items.map((c) => {
+          const savedId = savedByUrl.get(c.url)
+          return (
+            <button key={c.url} className="recipe-card" onClick={() => (savedId ? onOpenSaved(savedId) : onPreview(c))}>
+              <RecipeImage src={c.image} className="recipe-card-img" />
+              <span className="recipe-card-body">
+                <span className="recipe-card-title">{c.title}</span>
+                {savedId && <span className="recipe-card-meta saved-mark">✓ в книге</span>}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div ref={sentinel} className="browse-foot">
+        {loading && <span className="hint">Загружаю…</span>}
+        {error && (
+          <>
+            <p className="error">{error}</p>
+            <button className="btn" onClick={() => loadMore()}>Повторить</button>
+          </>
+        )}
+        {!loading && !error && !data.hasMore && data.items.length > 0 && <span className="hint">Это всё в разделе</span>}
+        {!loading && !error && data.hasMore && data.page > 0 && <button className="btn" onClick={() => loadMore()}>Ещё рецепты</button>}
+      </div>
+      <p className="hint browse-note">Рецепты загружаются с сайта {src.name}. В вашу книгу попадает только то, что вы сохраните.</p>
+    </>
+  )
+}
+
+/** Рецепт из «Обзора»: загружается с сайта, сохраняется в книгу по кнопке. */
+function PreviewRecipe({ card, onBack, onSaved }) {
+  const [recipe, setRecipe] = useState(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let alive = true
+    setError('')
+    fetchRecipe(card.url).then((r) => alive && setRecipe(r), (e) => alive && setError(e.message || 'Не удалось загрузить рецепт'))
+    return () => { alive = false }
+  }, [card.url, attempt])
+
+  if (recipe) return <RecipeDetail recipe={recipe} preview onBack={onBack} onSave={() => onSaved(saveRecipe(recipe))} />
+  return (
+    <div className="page detail recipe-detail">
+      <header className="nav-bar">
+        <button className="back-btn" onClick={onBack}><Icon name="chevronLeft" size={22} stroke={2.5} /><span>Обзор</span></button>
+      </header>
+      {card.image && <RecipeImage src={card.image} className="recipe-hero" />}
+      <h1 className="recipe-title">{card.title}</h1>
+      {error ? (
+        <>
+          <p className="error">{error}</p>
+          <div className="row-actions start">
+            <button className="btn" onClick={() => setAttempt((a) => a + 1)}>Повторить</button>
+            <a className="btn" href={card.url} target="_blank" rel="noreferrer">Открыть на сайте ↗</a>
+          </div>
+        </>
+      ) : <p className="hint loading-note">Загружаю рецепт…</p>}
     </div>
   )
 }
@@ -155,7 +325,7 @@ function AddRecipeSheet({ onClose, onManual, onAdded }) {
 
 // ---------- карточка рецепта ----------
 
-function RecipeDetail({ recipe, onBack, onEdit }) {
+function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
   const base = recipe.servings || 0
   const [servings, setServings] = useState(base || 0)
   const factor = base && servings ? servings / base : 1
@@ -167,6 +337,14 @@ function RecipeDetail({ recipe, onBack, onEdit }) {
   const [notes, setNotes] = useState(recipe.notes || '')
   const [zoom, setZoom] = useState(null)
   const awake = useWakeLock()
+  const queue = usePhotoQueue()
+  const savingPhotos = !preview && cloudEnabled && !recipe.photosSaved
+  const photoProgress = recipe.id && queue.current && queue.current.id === recipe.id && queue.current.total ? ` ${queue.current.done} из ${queue.current.total}` : ''
+
+  // когда открывали — чтобы в настройках было видно, какие рецепты давно не нужны (не чаще раза в час)
+  useEffect(() => {
+    if (!preview && recipe.id && Date.now() - (recipe.openedAt || 0) > 3600_000) update(recipe.id, { openedAt: Date.now() })
+  }, [recipe.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const lines = (recipe.ingredients || []).map((line) => (isSection(line) ? { section: line } : splitIngredient(line)))
   const toggle = (setter) => (key) => setter((s) => { const n = new Set(s); n.has(key) ? n.delete(key) : n.add(key); return n })
@@ -174,12 +352,16 @@ function RecipeDetail({ recipe, onBack, onEdit }) {
   return (
     <div className="page detail recipe-detail">
       <header className="nav-bar">
-        <button className="back-btn" onClick={onBack}><Icon name="chevronLeft" size={22} stroke={2.5} /><span>Рецепты</span></button>
+        <button className="back-btn" onClick={onBack}><Icon name="chevronLeft" size={22} stroke={2.5} /><span>{preview ? 'Обзор' : 'Рецепты'}</span></button>
+        {preview ? (
+          <button className="btn primary save-btn" onClick={onSave}><Icon name="book" size={18} /> Сохранить</button>
+        ) : (
         <div className="nav-actions">
           <button className={`icon-btn fav-btn ${recipe.favorite ? 'on' : ''}`} onClick={() => update(recipe.id, { favorite: !recipe.favorite })}
             aria-label={recipe.favorite ? 'Убрать из избранного' : 'В избранное'} aria-pressed={!!recipe.favorite}>{recipe.favorite ? '♥' : '♡'}</button>
           <button className="icon-btn" onClick={() => setMenu(true)} aria-label="Меню рецепта"><Icon name="more" /></button>
         </div>
+        )}
       </header>
 
       {recipe.image && <RecipeImage src={recipe.image} className="recipe-hero" onClick={() => setZoom(recipe.image)} />}
@@ -189,6 +371,7 @@ function RecipeDetail({ recipe, onBack, onEdit }) {
         {recipe.source && recipe.url && <a href={recipe.url} target="_blank" rel="noreferrer">{recipe.source} ↗</a>}
       </div>
       {recipe.description && <p className="recipe-desc">{recipe.description}</p>}
+      {savingPhotos && <p className="hint photo-note">Фото сохраняются в облако{photoProgress}…</p>}
 
       {lines.length > 0 && (
         <>
@@ -248,12 +431,18 @@ function RecipeDetail({ recipe, onBack, onEdit }) {
         </>
       )}
 
-      <h2 className="section-title">Мои заметки</h2>
-      <section className="card notes-card">
-        <textarea className="notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3}
-          onBlur={() => notes !== (recipe.notes || '') && update(recipe.id, { notes })}
-          placeholder="Например: соли меньше, запекать на 10 минут дольше" />
-      </section>
+      {preview ? (
+        <button className="btn primary wide" onClick={onSave}><Icon name="book" size={19} /> Сохранить в мою книгу</button>
+      ) : (
+        <>
+          <h2 className="section-title">Мои заметки</h2>
+          <section className="card notes-card">
+            <textarea className="notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3}
+              onBlur={() => notes !== (recipe.notes || '') && update(recipe.id, { notes })}
+              placeholder="Например: соли меньше, запекать на 10 минут дольше" />
+          </section>
+        </>
+      )}
 
       {menu && (
         <Sheet title={recipe.title} onClose={() => setMenu(false)}>
@@ -261,7 +450,7 @@ function RecipeDetail({ recipe, onBack, onEdit }) {
             <button onClick={() => { setMenu(false); onEdit() }}>Изменить рецепт</button>
             {recipe.url && <a className="menu-link" href={recipe.url} target="_blank" rel="noreferrer" onClick={() => setMenu(false)}>Открыть на сайте ↗</a>}
             <button className="danger" onClick={() => {
-              if (confirmAction(`Удалить рецепт «${recipe.title}»?`)) { setMenu(false); remove(recipe.id); onBack() }
+              if (confirmAction(`Удалить рецепт «${recipe.title}»?`)) { setMenu(false); deleteRecipe(recipe.id); onBack() }
             }}>Удалить рецепт</button>
           </div>
         </Sheet>
@@ -364,9 +553,16 @@ function RecipeEditor({ recipe, onClose, onSaved }) {
       ingredients: ingredients.split('\n').map((l) => l.trim()).filter(Boolean),
       steps: newSteps,
     }
-    if (recipe) { update(recipe.id, data); onSaved(recipe.id) } else {
-      onSaved(put(C.recipes, { ...data, url: '', source: '', description: '', notes: '', favorite: false, createdAt: Date.now() }))
+    // новая ссылка на фото — его тоже нужно перенести к себе
+    const photos = data.image && !isStoredPhoto(data.image) && data.image !== recipe?.image
+      ? { photosSaved: false, photosBy: deviceId() } : {}
+    if (recipe) { update(recipe.id, { ...data, ...photos }); onSaved(recipe.id) } else {
+      onSaved(put(C.recipes, {
+        ...data, url: '', source: '', description: '', notes: '', favorite: false, createdAt: Date.now(),
+        photosSaved: !photos.photosBy, photosBy: deviceId(),
+      }))
     }
+    if (photos.photosBy) runPhotoQueue()
   }
 
   return (

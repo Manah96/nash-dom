@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { cloudEnabled, exportData, importData, signIn, signOut, signUp, syncNow, useStatus } from '../store'
 import { SUPABASE_URL } from '../config'
 import NotificationSettings from './NotificationSettings'
+import StorageSettings from './StorageSettings'
 
 // Ссылка на панель проекта Supabase (там кнопка Restore project, если база уснула)
 const DASHBOARD_URL = cloudEnabled
@@ -79,6 +80,9 @@ export default function Settings() {
 
       {cloudEnabled && status.user && <NotificationSettings user={status.user} />}
       {!cloudEnabled && import.meta.env.DEV && <NotificationSettings demo />}
+
+      {cloudEnabled && status.user && <StorageSettings />}
+      {!cloudEnabled && import.meta.env.DEV && <StorageSettings demo />}
 
       <h2 className="section-title">Резервная копия</h2>
       <section className="card pad">

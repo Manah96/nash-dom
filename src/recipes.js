@@ -1,7 +1,8 @@
 // Рецепты: загрузка по ссылке, пересчёт порций, перенос ингредиентов в покупки.
-import { cloudEnabled, getCollection, put, update, supabase, batch } from './store'
+import { cloudEnabled, getCollection, put, update, remove, supabase, batch } from './store'
 import { C, addListItem, createList } from './data'
 import { RECIPE_FUNCTION } from './config'
+import { deleteRecipePhotos, deviceId, runPhotoQueue } from './photos'
 
 /** Строка-подзаголовок вроде «Для подачи (по желанию):». */
 export const isSection = (line) => /:\s*$/.test(line)
@@ -39,6 +40,10 @@ export function scaleQty(qty, factor) {
 
 /** Загрузить рецепт по ссылке через серверную функцию. */
 export async function fetchRecipe(url) {
+  if (import.meta.env.DEV && !cloudEnabled) {
+    const all = await fetch('/__fixtures/recipes.json').then((r) => (r.ok ? r.json() : {}))
+    if (all[url]) return all[url]
+  }
   if (!cloudEnabled) throw new Error('Загрузка по ссылке работает, только когда приложение подключено к облаку.')
   const { data, error } = await supabase.functions.invoke(RECIPE_FUNCTION, { body: { url } })
   if (error) {
@@ -57,10 +62,66 @@ export async function fetchRecipe(url) {
   return data.recipe
 }
 
+// ---------- «Обзор»: каталоги сайтов ----------
+
+export const SOURCES = [
+  {
+    key: 'russianfood', name: 'RussianFood', sections: [
+      ['791', 'Для начинающих'], ['928', 'Ужин'], ['926', 'Завтрак'], ['2', 'Супы'], ['3', 'Вторые блюда'],
+      ['933', 'Курица'], ['14', 'Мясо'], ['16', 'Рыба'], ['35', 'Салаты'], ['6', 'Закуски'], ['5', 'Выпечка'],
+      ['28', 'Пироги'], ['27', 'Блины'], ['96', 'Паста'], ['45', 'Десерты'], ['39', 'Торты'],
+    ],
+  },
+  {
+    key: 'povarenok', name: 'Поварёнок', sections: [
+      ['new', 'Новые'], ['2', 'Супы'], ['6', 'На горячее'], ['7', 'Мясо'], ['9', 'Птица'], ['8', 'Рыба'],
+      ['33', 'Овощи и грибы'], ['12', 'Салаты'], ['15', 'Закуски'], ['25', 'Выпечка'], ['30', 'Десерты'], ['23', 'Соусы'],
+    ],
+  },
+  {
+    key: 'eda', name: 'Еда.ру', sections: [
+      ['popular', 'Популярные'], ['zavtraki', 'Завтраки'], ['supy', 'Супы'], ['osnovnye-blyuda', 'Основные блюда'],
+      ['salaty', 'Салаты'], ['zakuski', 'Закуски'], ['pasta-picca', 'Паста и пицца'], ['vypechka-deserty', 'Выпечка и десерты'],
+      ['russkaya-kuhnya', 'Русская кухня'],
+    ],
+  },
+]
+
+/** Страница каталога: { items: [{ title, url, image }], hasMore }. */
+export async function browseCatalog(source, section, page) {
+  // только при разработке без облака: заранее сохранённые ответы функции (в сборку не попадает)
+  if (import.meta.env.DEV && !cloudEnabled) {
+    const r = await fetch(`/__fixtures/browse-${source}-${section}-${page}.json`)
+    if (r.ok) return r.json()
+    return { items: [], hasMore: false }
+  }
+  if (!cloudEnabled) throw new Error('«Обзор» работает, только когда приложение подключено к облаку.')
+  const { data, error } = await supabase.functions.invoke(RECIPE_FUNCTION, { body: { action: 'browse', source, section, page } })
+  if (error) {
+    if (error.context?.status === 404) throw new Error('Функция загрузки рецептов ещё не настроена в Supabase.')
+    let msg = error.message
+    try { msg = (await error.context?.json?.())?.error || msg } catch { /* общее сообщение */ }
+    // старая версия функции не знает про «Обзор»
+    if (/не похоже на ссылку/.test(msg)) msg = 'Функцию recipe в Supabase нужно обновить до новой версии.'
+    if (/Failed to send|NetworkError|Load failed/i.test(msg)) msg = 'Нет связи с сервером. Проверьте интернет.'
+    throw new Error(msg)
+  }
+  return data
+}
+
+export function findSavedByUrl(url) {
+  return url ? getCollection(C.recipes).find((r) => r.url === url) : null
+}
+
+export function deleteRecipe(id) {
+  remove(id)
+  deleteRecipePhotos(id).catch(() => { /* лишние фото можно убрать в настройках */ })
+}
+
 export function saveRecipe(recipe) {
-  const existing = recipe.url && getCollection(C.recipes).find((r) => r.url === recipe.url)
+  const existing = findSavedByUrl(recipe.url)
   if (existing) return existing.id
-  return put(C.recipes, {
+  const id = put(C.recipes, {
     title: recipe.title || 'Рецепт',
     url: recipe.url || '',
     source: recipe.source || '',
@@ -73,7 +134,11 @@ export function saveRecipe(recipe) {
     notes: '',
     favorite: false,
     createdAt: Date.now(),
+    photosSaved: false,
+    photosBy: deviceId(),
   })
+  runPhotoQueue()
+  return id
 }
 
 /** Текущий список покупок (тот, что открыт на странице «Покупки»), при необходимости создаётся. */
