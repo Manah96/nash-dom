@@ -100,6 +100,7 @@ export default function Shopping() {
       <Reminders rootItems={rootItems} allItems={items} groupsById={groupsById} ensureList={ensureList}
         onEdit={() => setSheet('reminders')} onOpenItem={openItem} />
       <Frequent rootItems={rootItems} groupsById={groupsById} ensureList={ensureList} onEdit={() => setSheet('catalog')} />
+      <StockEntry rootItems={rootItems} onOpen={() => setSheet('stock')} />
 
       {list ? (
         <section className="card list-card">
@@ -128,6 +129,10 @@ export default function Shopping() {
       )}
       {sheet === 'reminders' && <RemindersSheet onClose={() => setSheet(null)} />}
       {sheet === 'catalog' && <CatalogSheet onClose={() => setSheet(null)} />}
+      {sheet === 'stock' && (
+        <StockSheet rootItems={rootItems} listName={list?.name || 'Покупки'} groupsById={groupsById} ensureList={ensureList}
+          onClose={() => setSheet(null)} />
+      )}
     </div>
   )
 }
@@ -341,6 +346,124 @@ function Frequent({ rootItems, groupsById, ensureList, onEdit }) {
         ))}
       </div>
     </section>
+  )
+}
+
+// ---------- «Всегда дома»: сверка запасов ----------
+
+function StockEntry({ rootItems, onOpen }) {
+  const staples = useCollection(C.staples)
+  const inList = useInList(rootItems)
+  const missing = staples.filter((s) => inList.has(norm(s.name))).length
+  return (
+    <button className="card stock-entry" onClick={onOpen}>
+      <span className="stock-icon"><Icon name="home" size={22} /></span>
+      <span className="stock-text">
+        <strong>Всегда дома</strong>
+        <span className="hint">
+          {staples.length
+            ? `Проверить запасы · ${staples.length} ${plural(staples.length, 'товар', 'товара', 'товаров')}${missing ? ` · ${missing} в списке` : ''}`
+            : 'Список того, что должно быть дома всегда'}
+        </span>
+      </span>
+      <Icon name="chevronRight" size={18} className="chev" />
+    </button>
+  )
+}
+
+const plural = (n, one, few, many) => {
+  const m10 = n % 10, m100 = n % 100
+  if (m10 === 1 && m100 !== 11) return one
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few
+  return many
+}
+
+function StockSheet({ rootItems, listName, groupsById, ensureList, onClose }) {
+  const staples = useCollection(C.staples)
+  const { groups } = useGroups()
+  const inList = useInList(rootItems)
+  const [mode, setMode] = useState(() => (staples.length ? 'check' : 'edit'))
+  const [editing, setEditing] = useState(null)
+
+  // по группам в порядке групп, внутри — по алфавиту
+  const sections = useMemo(() => {
+    const byGroup = new Map()
+    for (const s of staples) {
+      const key = groupsById.has(s.groupId) ? s.groupId : '__none'
+      if (!byGroup.has(key)) byGroup.set(key, [])
+      byGroup.get(key).push(s)
+    }
+    return [...groups.map((g) => g.id), '__none'].filter((k) => byGroup.has(k)).map((k) => ({
+      group: groupsById.get(k) || { id: '__none', name: 'Без группы', color: NO_GROUP_COLOR },
+      items: byGroup.get(k).sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+    }))
+  }, [staples, groups, groupsById])
+
+  const missing = staples.filter((s) => inList.has(norm(s.name))).length
+
+  return (
+    <Sheet title="Всегда дома" onClose={onClose}>
+      <div className="segmented">
+        <button className={mode === 'check' ? 'on' : ''} onClick={() => setMode('check')} disabled={!staples.length}>Проверить запасы</button>
+        <button className={mode === 'edit' ? 'on' : ''} onClick={() => setMode('edit')}>Изменить список</button>
+      </div>
+
+      {mode === 'check' ? (
+        <>
+          <p className="hint">
+            Нажмите на то, что закончилось, — оно сразу появится в списке «{listName}». Нажмите ещё раз, чтобы убрать.
+            {missing > 0 && <> Сейчас в списке: <strong>{missing}</strong>.</>}
+          </p>
+          {sections.map(({ group, items }) => (
+            <div key={group.id}>
+              <h3 className="sub-title" style={{ '--c': group.color }}><span className="dot" />{group.name}</h3>
+              <ul className="entries">
+                {items.map((s) => {
+                  const on = inList.has(norm(s.name))
+                  return (
+                    <li key={s.id}>
+                      <button className={`stock-row ${on ? 'on' : ''}`} style={{ '--c': group.color }}
+                        onClick={() => toggleFromCarousel(inList, ensureList, s.name, s.groupId)} aria-pressed={on}>
+                        <span className={`check ${on ? 'on' : ''}`} style={{ '--c': group.color }}>{on && <Icon name="check" size={16} stroke={3} />}</span>
+                        <span className="entry-name">{s.name}</span>
+                        <span className="entry-meta">{on ? 'в списке' : ''}</span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))}
+        </>
+      ) : (
+        <>
+          <p className="hint">Добавьте то, что должно быть дома всегда. Потом в «Проверить запасы» пройдитесь по списку и отметьте, что закончилось.</p>
+          <AddBar placeholder="Например, молоко" onAdd={(name, groupId) => {
+            const clean = name.trim()
+            if (staples.some((s) => norm(s.name) === norm(clean))) return
+            put(C.staples, { name: clean, groupId: resolveGroup(clean, groupId), order: Date.now() })
+          }} />
+          {sections.map(({ group, items }) => (
+            <div key={group.id}>
+              <h3 className="sub-title" style={{ '--c': group.color }}><span className="dot" />{group.name}</h3>
+              <ul className="entries">
+                {items.map((s) => editing === s.id ? (
+                  <li key={s.id}>
+                    <EntryEditor entry={s} onClose={() => setEditing(null)}
+                      onSave={(patch) => { update(s.id, patch); setEditing(null) }}
+                      onDelete={() => { remove(s.id); setEditing(null) }} />
+                  </li>
+                ) : (
+                  <li key={s.id} className="entry" style={{ '--c': group.color }} onClick={() => setEditing(s.id)}>
+                    <span className="dot" /><span className="entry-name">{s.name}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </>
+      )}
+    </Sheet>
   )
 }
 

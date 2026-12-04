@@ -7,6 +7,7 @@ export const C = {
   groups: 'groups', // { name, color, order }
   products: 'products', // каталог: { name, groupId, uses, pinned }
   reminders: 'reminders', // «не забыть»: { name, groupId, order }
+  staples: 'staples', // «всегда дома» — что должно быть дома всегда: { name, groupId, order }
   lists: 'lists', // { name, order, sort: 'added' | 'group' }
   listItems: 'listItems', // { listId, parentId, name, groupId, note, done, order }
   expenses: 'expenses', // { month: 'YYYY-MM', block, name, amount, currency: 'RUB' | 'KZT', done, excluded, order }
