@@ -46,6 +46,7 @@ Deno.serve(async (req) => {
 
   try {
     if (body?.action === 'browse') return reply(await browse(String(body.source), String(body.section), Number(body.page) || 1))
+    if (body?.action === 'search') return reply(await search(String(body.query ?? ''), Number(body.page) || 1))
     if (body?.action === 'image') return await proxyImage(String(body.url ?? ''))
     return reply({ recipe: await parseRecipe(String(body?.url ?? '')) })
   } catch (e) {
@@ -126,6 +127,68 @@ async function browse(source: string, section: string, page: number) {
   const seen = new Set<string>()
   items = items.filter((c) => c.title && !seen.has(c.url) && seen.add(c.url))
   return { items, hasMore: items.length > 0 }
+}
+
+// ---------- поиск сразу по трём сайтам ----------
+
+/** russianfood и Поварёнок ждут запрос в кодировке windows-1251. */
+function cp1251(s: string) {
+  return [...s].map((ch) => {
+    const c = ch.charCodeAt(0)
+    if (c < 128) return encodeURIComponent(ch)
+    const b = c >= 0x410 && c <= 0x44f ? c - 0x410 + 0xc0 : c === 0x401 ? 0xa8 : c === 0x451 ? 0xb8 : 0x3f
+    return '%' + b.toString(16).toUpperCase()
+  }).join('')
+}
+
+type SourcedCard = Card & { source: string }
+
+async function search(raw: string, page: number) {
+  const query = raw.replace(/\s+/g, ' ').trim()
+  if (query.length < 2 || query.length > 60) throw fail('Введите от 2 до 60 букв')
+  if (page < 1 || page > 50) throw fail('Неверная страница')
+  const lists: SourcedCard[][] = []
+  const tag = (source: string) => (cards: Card[]) => cards.map((c) => ({ ...c, source }))
+  const tasks: Promise<SourcedCard[]>[] = []
+  // russianfood и Поварёнок отдают результаты одной страницей — только на первой
+  if (page === 1) {
+    const rf = new URL(`https://www.russianfood.com/search/simple/index.php?ssgrtype=bytype&sskw_title=${cp1251(query)}`)
+    tasks.push(download(rf).then((h) => tag('russianfood')(searchRussianFood(parseHTML(h).document, rf))).catch(() => []))
+    const pov = new URL(`https://www.povarenok.ru/recipes/search/?name=${cp1251(query)}`)
+    tasks.push(download(pov).then((h) => tag('povarenok')(browsePovarenok(parseHTML(h).document, pov))).catch(() => []))
+  }
+  // Еда.ру — по 6 на странице, берём три
+  const edaPages = [1, 2, 3].map((i) => (page - 1) * 3 + i)
+  tasks.push(Promise.all(edaPages.map((p) =>
+    download(new URL(`https://eda.rambler.ru/search/recipe?query=${encodeURIComponent(query)}&page=${p}`))
+      .then((h) => browseEda(parseHTML(h).document, new URL('https://eda.ru/')))
+      .catch(() => []))).then((pages) => tag('eda')(pages.flat())))
+  lists.push(...await Promise.all(tasks))
+  const edaCount = lists[lists.length - 1].length
+
+  // вперемешку: по одному с каждого сайта, чтобы сразу были видны все
+  const items: SourcedCard[] = []
+  const seen = new Set<string>()
+  for (let i = 0; items.length < 400; i++) {
+    let added = false
+    for (const list of lists) {
+      const c = list[i]
+      if (!c) continue
+      added = true
+      if (c.title && !seen.has(c.url)) { seen.add(c.url); items.push(c) }
+    }
+    if (!added) break
+  }
+  return { items, hasMore: edaCount >= 18 }
+}
+
+function searchRussianFood(doc: Document, base: URL): Card[] {
+  return [...doc.querySelectorAll('dd.rcplist_rcp_wi2')].map((dd) => {
+    const a = dd.querySelector('.rcp_wi_title a[href*="recipe.php?rid="]')
+    // в поиске миниатюры маленькие (alt2_), у большого фото тот же номер
+    const src = dd.querySelector('.image_td img')?.getAttribute('src')?.replace(/\/(alt2_|sm_)(\d+\.jpg)$/, '/big_$2')
+    return { title: clean(a?.textContent), url: absUrl(a?.getAttribute('href'), base) ?? '', image: absUrl(src, base) }
+  }).filter((c) => c.url)
 }
 
 function browseRussianFood(doc: Document, base: URL): Card[] {

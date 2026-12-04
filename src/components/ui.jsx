@@ -209,6 +209,71 @@ export function Field({ label, children }) {
   )
 }
 
+/**
+ * Свайп слева направо — «Назад», как в iPhone: страница едет за пальцем.
+ * Возвращает ref, который нужно повесить на корневой элемент страницы.
+ * Не срабатывает на горизонтальных каруселях, в полях ввода и на увеличенном фото.
+ */
+export function useSwipeBack(onBack) {
+  const ref = useRef(null)
+  const backRef = useRef(onBack)
+  backRef.current = onBack
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let start = null // { x, y, t }
+    let mode = null // null — ещё не ясно, 'swipe' — тянем страницу, 'skip' — обычная прокрутка
+    let dx = 0
+
+    const setX = (x, animate) => {
+      el.style.transition = animate ? 'transform 0.22s ease-out' : 'none'
+      el.style.transform = x ? `translateX(${x}px)` : ''
+    }
+    const onStart = (e) => {
+      if (e.touches.length !== 1) return
+      const t = e.target
+      if (t.closest('.scroller, .segment-chips, input, textarea, select, .zoom, .stepper')) { start = null; return }
+      start = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() }
+      mode = null
+      dx = 0
+    }
+    const onMove = (e) => {
+      if (!start) return
+      const x = e.touches[0].clientX - start.x
+      const y = e.touches[0].clientY - start.y
+      if (!mode) {
+        if (Math.abs(x) < 10 && Math.abs(y) < 10) return
+        mode = x > 0 && Math.abs(x) > Math.abs(y) * 1.3 ? 'swipe' : 'skip'
+      }
+      if (mode !== 'swipe') return
+      e.preventDefault() // не прокручивать страницу, пока тянем вбок
+      dx = Math.max(0, x)
+      setX(dx, false)
+    }
+    const onEnd = () => {
+      if (!start || mode !== 'swipe') { start = null; return }
+      const speed = dx / Math.max(1, Date.now() - start.t) // px/мс
+      start = null
+      if (dx > el.offsetWidth * 0.3 || (speed > 0.5 && dx > 40)) {
+        setX(el.offsetWidth, true)
+        setTimeout(() => { backRef.current(); setX(0, false) }, 200)
+      } else setX(0, true)
+    }
+    el.addEventListener('touchstart', onStart, { passive: true })
+    el.addEventListener('touchmove', onMove, { passive: false })
+    el.addEventListener('touchend', onEnd)
+    el.addEventListener('touchcancel', onEnd)
+    return () => {
+      el.removeEventListener('touchstart', onStart)
+      el.removeEventListener('touchmove', onMove)
+      el.removeEventListener('touchend', onEnd)
+      el.removeEventListener('touchcancel', onEnd)
+    }
+  }, [])
+  return ref
+}
+
 /** Прокрутить область содержимого к началу (сама страница не прокручивается — см. .content в styles.css). */
 export function scrollContentTop() {
   document.querySelector('.content')?.scrollTo(0, 0)

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useCollection, put, update, remove, getCollection } from '../store'
 import {
   C, PALETTE, NO_GROUP_COLOR, norm, groupColor, createList, addListItem, setItemDone, deleteListItem,
   deleteList, deleteDoneItems, uncheckAll, childrenOf, progress, findProduct, resolveGroup, setItemGroup, sortItems, untouchProduct,
 } from '../data'
-import { AddBar, Check, Field, GroupPicker, Icon, Sheet, confirmAction, scrollContentTop, useGroups } from '../components/ui'
+import { AddBar, Check, Field, GroupPicker, Icon, Sheet, confirmAction, scrollContentTop, useGroups, useSwipeBack } from '../components/ui'
 
 const LS_LIST = 'nd.currentList'
 const FREQUENT_LIMIT = 10 // сколько продуктов показывать в «Часто покупаю»
@@ -171,6 +171,8 @@ function ItemDetail({ itemId, items, groupsById, backLabel, onBack, onOpen }) {
   const item = items.find((i) => i.id === itemId)
   const [name, setName] = useState(item?.name || '')
   const [note, setNote] = useState(item?.note || '')
+  const back = useRef(onBack) // свайп «Назад» тоже сохраняет правки названия и заметки
+  const swipeRef = useSwipeBack(() => back.current())
   if (!item) return null
   const kids = childrenOf(items, item.id)
   const listItems = items.filter((i) => i.listId === item.listId)
@@ -182,11 +184,12 @@ function ItemDetail({ itemId, items, groupsById, backLabel, onBack, onOpen }) {
     else setName(item.name)
   }
   const saveNote = () => note !== (item.note || '') && update(item.id, { note: note.trim() })
+  back.current = () => { saveName(); saveNote(); onBack() }
 
   return (
-    <div className="page detail" style={{ '--c': color }}>
+    <div className="page detail" style={{ '--c': color }} ref={swipeRef}>
       <header className="nav-bar">
-        <button className="back-btn" onClick={() => { saveName(); saveNote(); onBack() }}>
+        <button className="back-btn" onClick={() => back.current()}>
           <Icon name="chevronLeft" size={22} stroke={2.5} /><span>{backLabel}</span>
         </button>
       </header>
@@ -417,21 +420,15 @@ function StockSheet({ rootItems, listName, groupsById, ensureList, onClose }) {
           {sections.map(({ group, items }) => (
             <div key={group.id}>
               <h3 className="sub-title" style={{ '--c': group.color }}><span className="dot" />{group.name}</h3>
-              <ul className="entries">
-                {items.map((s) => {
-                  const on = inList.has(norm(s.name))
-                  return (
-                    <li key={s.id}>
-                      <button className={`stock-row ${on ? 'on' : ''}`} style={{ '--c': group.color }}
-                        onClick={() => toggleFromCarousel(inList, ensureList, s.name, s.groupId)} aria-pressed={on}>
-                        <span className={`check ${on ? 'on' : ''}`} style={{ '--c': group.color }}>{on && <Icon name="check" size={16} stroke={3} />}</span>
-                        <span className="entry-name">{s.name}</span>
-                        <span className="entry-meta">{on ? 'в списке' : ''}</span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
+              <PackedChips items={items} render={(s) => {
+                const on = inList.has(norm(s.name))
+                return (
+                  <button key={s.id} data-id={s.id} className={`chip big stock-chip ${on ? 'on' : ''}`} style={{ '--c': group.color }}
+                    onClick={() => toggleFromCarousel(inList, ensureList, s.name, s.groupId)} aria-pressed={on}>
+                    <span className="chip-mark">{on ? <Icon name="check" size={15} stroke={3} /> : <span className="dot" />}</span>{s.name}
+                  </button>
+                )
+              }} />
             </div>
           ))}
         </>
@@ -465,6 +462,41 @@ function StockSheet({ rootItems, listName, groupsById, ensureList, onClose }) {
       )}
     </Sheet>
   )
+}
+
+/**
+ * Блоки, которые переносятся по строкам. Порядок подбирается так, чтобы строки заполнялись плотно:
+ * сначала раскладываем самые широкие блоки, потом в оставшиеся места — узкие («первый подходящий»).
+ */
+function PackedChips({ items, render, gap = 8 }) {
+  const boxRef = useRef(null)
+  const [width, setWidth] = useState(0)
+  const [order, setOrder] = useState(null) // { sig, ids }
+  const sig = `${width}|${items.map((i) => `${i.id}:${i.name}`).join(',')}`
+
+  useEffect(() => {
+    const box = boxRef.current
+    if (!box) return
+    const ro = new ResizeObserver(() => setWidth(box.clientWidth))
+    ro.observe(box)
+    return () => ro.disconnect()
+  }, [])
+
+  useLayoutEffect(() => {
+    const box = boxRef.current
+    if (!box || !width || order?.sig === sig) return
+    const sizes = [...box.querySelectorAll('[data-id]')].map((el) => ({ id: el.dataset.id, w: el.getBoundingClientRect().width }))
+    const rows = [] // { left, ids }
+    for (const s of [...sizes].sort((a, b) => b.w - a.w)) {
+      const row = rows.find((r) => r.left >= s.w + gap)
+      if (row) { row.left -= s.w + gap; row.ids.push(s.id) } else rows.push({ left: width - s.w, ids: [s.id] })
+    }
+    setOrder({ sig, ids: rows.flatMap((r) => r.ids) })
+  }, [sig, width]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const byId = new Map(items.map((i) => [i.id, i]))
+  const sorted = order?.sig === sig ? order.ids.map((id) => byId.get(id)).filter(Boolean) : items
+  return <div className="packed-chips" ref={boxRef} style={{ gap }}>{sorted.map(render)}</div>
 }
 
 // ---------- листы ----------

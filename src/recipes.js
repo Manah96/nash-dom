@@ -109,6 +109,26 @@ export async function browseCatalog(source, section, page) {
   return data
 }
 
+export const SOURCE_NAMES = Object.fromEntries(SOURCES.map((s) => [s.key, s.name]))
+
+/** Поиск сразу по трём сайтам: { items: [{ title, url, image, source }], hasMore }. */
+export async function searchCatalog(query, page) {
+  if (import.meta.env.DEV && !cloudEnabled) {
+    const r = await fetch(`/__fixtures/search-${page}.json`)
+    return r.ok ? r.json() : { items: [], hasMore: false }
+  }
+  if (!cloudEnabled) throw new Error('Поиск работает, только когда приложение подключено к облаку.')
+  const { data, error } = await supabase.functions.invoke(RECIPE_FUNCTION, { body: { action: 'search', query, page } })
+  if (error) {
+    let msg = error.message
+    try { msg = (await error.context?.json?.())?.error || msg } catch { /* общее сообщение */ }
+    if (/не похоже на ссылку/.test(msg)) msg = 'Функцию recipe в Supabase нужно обновить до новой версии.'
+    if (/Failed to send|NetworkError|Load failed/i.test(msg)) msg = 'Нет связи с сервером. Проверьте интернет.'
+    throw new Error(msg)
+  }
+  return data
+}
+
 export function findSavedByUrl(url) {
   return url ? getCollection(C.recipes).find((r) => r.url === url) : null
 }

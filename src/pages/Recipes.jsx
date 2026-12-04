@@ -1,21 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCollection, update, put, cloudEnabled } from '../store'
 import { C, norm } from '../data'
-import { Field, Icon, Sheet, confirmAction, scrollContentTop } from '../components/ui'
+import { Field, Icon, Sheet, confirmAction, scrollContentTop, useSwipeBack } from '../components/ui'
 import {
   isSection, splitIngredient, scaleQty, fetchRecipe, saveRecipe, currentShoppingList, peekShoppingList, addRecipeToList,
-  SOURCES, browseCatalog, deleteRecipe,
+  SOURCES, SOURCE_NAMES, browseCatalog, searchCatalog, deleteRecipe,
 } from '../recipes'
 import { deviceId, isStoredPhoto, runPhotoQueue, usePhotoQueue } from '../photos'
 
 const SS_OPEN = 'nd.recipe' // открытый рецепт — чтобы вернуться к нему после «Покупок»
 const SS_TAB = 'nd.recipesTab'
+const SS_PREVIEW = 'nd.recipePreview'
+const SS_SCROLL = 'nd.recipeScroll' // где остановились в открытом рецепте
 
 export default function Recipes() {
   const recipes = useCollection(C.recipes)
-  const [tab, setTabState] = useState(() => sessionStorage.getItem(SS_TAB) || 'book')
+  // вкладка открывается на «Обзоре»; если читали рецепт — возвращаемся к нему (и к вкладке, откуда он открыт)
   const [openId, setOpenIdState] = useState(() => sessionStorage.getItem(SS_OPEN))
-  const [preview, setPreview] = useState(null) // карточка из «Обзора»: рецепт ещё не сохранён
+  const [preview, setPreviewState] = useState(() => { // карточка из «Обзора»: рецепт ещё не сохранён
+    try { return JSON.parse(sessionStorage.getItem(SS_PREVIEW)) } catch { return null }
+  })
+  const [tab, setTabState] = useState(() => ((openId || preview) && sessionStorage.getItem(SS_TAB)) || 'browse')
+  const setPreview = (card) => {
+    if (card) sessionStorage.setItem(SS_PREVIEW, JSON.stringify(card)); else sessionStorage.removeItem(SS_PREVIEW)
+    setPreviewState(card)
+  }
   const [sheet, setSheet] = useState(null) // 'add' | { edit: recipe | null }
   const scrolls = useRef({ book: 0, browse: 0 })
 
@@ -23,10 +32,18 @@ export default function Recipes() {
   const rememberScroll = () => { scrolls.current[tab] = content()?.scrollTop || 0 }
   const setTab = (t) => { rememberScroll(); sessionStorage.setItem(SS_TAB, t); setTabState(t) }
   const setOpenId = (id) => {
-    if (id) { if (!openId && !preview) rememberScroll(); sessionStorage.setItem(SS_OPEN, id) } else sessionStorage.removeItem(SS_OPEN)
+    if (id) {
+      if (!openId && !preview) rememberScroll()
+      sessionStorage.setItem(SS_OPEN, id)
+      sessionStorage.setItem(SS_TAB, tab)
+    } else {
+      sessionStorage.removeItem(SS_OPEN)
+      sessionStorage.removeItem(SS_SCROLL)
+    }
     setOpenIdState(id)
   }
-  const openPreview = (card) => { rememberScroll(); setPreview(card) }
+  const openPreview = (card) => { rememberScroll(); sessionStorage.setItem(SS_TAB, tab); setPreview(card) }
+  const closePreview = () => { sessionStorage.removeItem(SS_SCROLL); setPreview(null) }
 
   const open = recipes.find((r) => r.id === openId)
   useEffect(() => {
@@ -43,7 +60,7 @@ export default function Recipes() {
     )
   }
   if (preview) {
-    return <PreviewRecipe key={preview.url} card={preview} onBack={() => setPreview(null)}
+    return <PreviewRecipe key={preview.url} card={preview} onBack={closePreview}
       onSaved={(id) => { setPreview(null); setOpenId(id) }} />
   }
 
@@ -126,13 +143,21 @@ function BookView({ recipes, onOpen, onAdd, onBrowse }) {
 // ---------- обзор сайтов ----------
 
 const LS_SOURCE = 'nd.browse.source'
+const SS_QUERY = 'nd.browse.query'
 const browseCache = new Map() // «сайт|раздел» → { items, page, hasMore } — чтобы после рецепта список был на месте
 
 function BrowseView({ recipes, onOpenSaved, onPreview }) {
   const [source, setSourceState] = useState(() => localStorage.getItem(LS_SOURCE) || SOURCES[0].key)
   const src = SOURCES.find((s) => s.key === source) || SOURCES[0]
   const [section, setSectionState] = useState(() => localStorage.getItem(`nd.browse.${src.key}`) || src.sections[0][0])
-  const key = `${src.key}|${section}`
+  // поиск по всем трём сайтам; запрос помним, пока открыт рецепт из результатов
+  const [query, setQuery] = useState(() => sessionStorage.getItem(SS_QUERY) || '')
+  const [activeQuery, setActiveQueryState] = useState(() => sessionStorage.getItem(SS_QUERY) || '')
+  const setActiveQuery = (q) => {
+    if (q) sessionStorage.setItem(SS_QUERY, q); else sessionStorage.removeItem(SS_QUERY)
+    setActiveQueryState(q)
+  }
+  const key = activeQuery ? `search|${activeQuery.toLowerCase()}` : `${src.key}|${section}`
   const [data, setData] = useState(() => browseCache.get(key) || { items: [], page: 0, hasMore: true })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -156,7 +181,9 @@ function BrowseView({ recipes, onOpenSaved, onPreview }) {
     setLoading(true)
     setError('')
     try {
-      const res = await browseCatalog(src.key, section, from.page + 1)
+      const res = activeQuery
+        ? await searchCatalog(activeQuery, from.page + 1)
+        : await browseCatalog(src.key, section, from.page + 1)
       if (keyRef.current !== myKey) return
       const seen = new Set(from.items.map((i) => i.url))
       const next = { items: [...from.items, ...res.items.filter((i) => !seen.has(i.url))], page: from.page + 1, hasMore: res.hasMore }
@@ -190,18 +217,38 @@ function BrowseView({ recipes, onOpenSaved, onPreview }) {
     return () => io.disconnect()
   })
 
+  const submitSearch = () => {
+    const q = query.replace(/\s+/g, ' ').trim()
+    if (q.length === 1) return
+    document.activeElement?.blur() // убрать клавиатуру
+    setActiveQuery(q)
+  }
+  const clearSearch = () => { setQuery(''); setActiveQuery('') }
+
   return (
     <>
-      <div className="segmented source-switch">
-        {SOURCES.map((s) => (
-          <button key={s.key} className={s.key === src.key ? 'on' : ''} onClick={() => setSource(s.key)}>{s.name}</button>
-        ))}
-      </div>
-      <div className="scroller section-chips">
-        {src.sections.map(([k, title]) => (
-          <button key={k} className={`tab-chip ${k === section ? 'on' : ''}`} onClick={() => setSection(k)}>{title}</button>
-        ))}
-      </div>
+      <form className="browse-search" onSubmit={(e) => { e.preventDefault(); submitSearch() }} role="search">
+        <input className="input search" value={query} onChange={(e) => { setQuery(e.target.value); if (!e.target.value) setActiveQuery('') }}
+          placeholder="Поиск на всех трёх сайтах" type="search" enterKeyHint="search" />
+        {activeQuery && <button type="button" className="link-btn" onClick={clearSearch}>Отмена</button>}
+      </form>
+
+      {activeQuery ? (
+        <p className="hint search-head">Найдено на RussianFood, Поварёнке и Еде.ру по запросу «{activeQuery}»</p>
+      ) : (
+        <>
+          <div className="segmented source-switch">
+            {SOURCES.map((s) => (
+              <button key={s.key} className={s.key === src.key ? 'on' : ''} onClick={() => setSource(s.key)}>{s.name}</button>
+            ))}
+          </div>
+          <div className="scroller section-chips">
+            {src.sections.map(([k, title]) => (
+              <button key={k} className={`tab-chip ${k === section ? 'on' : ''}`} onClick={() => setSection(k)}>{title}</button>
+            ))}
+          </div>
+        </>
+      )}
 
       <div className="recipe-grid">
         {data.items.map((c) => {
@@ -211,7 +258,12 @@ function BrowseView({ recipes, onOpenSaved, onPreview }) {
               <RecipeImage src={c.image} className="recipe-card-img" />
               <span className="recipe-card-body">
                 <span className="recipe-card-title">{c.title}</span>
-                {savedId && <span className="recipe-card-meta saved-mark">✓ в книге</span>}
+                {(savedId || c.source) && (
+                  <span className="recipe-card-meta">
+                    {savedId && <span className="saved-mark">✓ в книге </span>}
+                    {c.source && !savedId && SOURCE_NAMES[c.source]}
+                  </span>
+                )}
               </span>
             </button>
           )
@@ -226,10 +278,13 @@ function BrowseView({ recipes, onOpenSaved, onPreview }) {
             <button className="btn" onClick={() => loadMore()}>Повторить</button>
           </>
         )}
-        {!loading && !error && !data.hasMore && data.items.length > 0 && <span className="hint">Это всё в разделе</span>}
+        {!loading && !error && !data.hasMore && data.items.length > 0 && <span className="hint">{activeQuery ? 'Больше ничего не нашлось' : 'Это всё в разделе'}</span>}
+        {!loading && !error && data.page > 0 && data.items.length === 0 && <span className="hint">Ничего не нашлось. Попробуйте написать короче, например «борщ» вместо «борщ с говядиной».</span>}
         {!loading && !error && data.hasMore && data.page > 0 && <button className="btn" onClick={() => loadMore()}>Ещё рецепты</button>}
       </div>
-      <p className="hint browse-note">Рецепты загружаются с сайта {src.name}. В вашу книгу попадает только то, что вы сохраните.</p>
+      <p className="hint browse-note">
+        {activeQuery ? 'Рецепты загружаются с сайтов.' : `Рецепты загружаются с сайта ${src.name}.`} В вашу книгу попадает только то, что вы сохраните.
+      </p>
     </>
   )
 }
@@ -239,6 +294,7 @@ function PreviewRecipe({ card, onBack, onSaved }) {
   const [recipe, setRecipe] = useState(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const swipeRef = useSwipeBack(onBack)
   useEffect(() => {
     let alive = true
     setError('')
@@ -248,7 +304,7 @@ function PreviewRecipe({ card, onBack, onSaved }) {
 
   if (recipe) return <RecipeDetail recipe={recipe} preview onBack={onBack} onSave={() => onSaved(saveRecipe(recipe))} />
   return (
-    <div className="page detail recipe-detail">
+    <div className="page detail recipe-detail" ref={swipeRef}>
       <header className="nav-bar">
         <button className="back-btn" onClick={onBack}><Icon name="chevronLeft" size={22} stroke={2.5} /><span>Обзор</span></button>
       </header>
@@ -337,7 +393,25 @@ function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
   const [notes, setNotes] = useState(recipe.notes || '')
   const [zoom, setZoom] = useState(null)
   const awake = useWakeLock()
+  const swipeRef = useSwipeBack(onBack)
   const queue = usePhotoQueue()
+
+  // вернулись к рецепту с другой вкладки — открываем там же, где читали
+  const scrollKey = recipe.id || recipe.url
+  useEffect(() => {
+    const c = document.querySelector('.content')
+    if (!c) return
+    let saved = null
+    try { saved = JSON.parse(sessionStorage.getItem(SS_SCROLL)) } catch { /* нет сохранённого места */ }
+    if (saved?.key === scrollKey) requestAnimationFrame(() => c.scrollTo(0, saved.y))
+    let timer
+    const onScroll = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => sessionStorage.setItem(SS_SCROLL, JSON.stringify({ key: scrollKey, y: c.scrollTop })), 150)
+    }
+    c.addEventListener('scroll', onScroll, { passive: true })
+    return () => { clearTimeout(timer); c.removeEventListener('scroll', onScroll) }
+  }, [scrollKey])
   const savingPhotos = !preview && cloudEnabled && !recipe.photosSaved
   const photoProgress = recipe.id && queue.current && queue.current.id === recipe.id && queue.current.total ? ` ${queue.current.done} из ${queue.current.total}` : ''
 
@@ -350,7 +424,7 @@ function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
   const toggle = (setter) => (key) => setter((s) => { const n = new Set(s); n.has(key) ? n.delete(key) : n.add(key); return n })
 
   return (
-    <div className="page detail recipe-detail">
+    <div className="page detail recipe-detail" ref={swipeRef}>
       <header className="nav-bar">
         <button className="back-btn" onClick={onBack}><Icon name="chevronLeft" size={22} stroke={2.5} /><span>{preview ? 'Обзор' : 'Рецепты'}</span></button>
         {preview ? (

@@ -9,6 +9,7 @@
   --red: #ff3b30;
   --green: #34c759;
   --radius: 14px;
+  --seg-on: #ffffff; /* выбранная кнопка переключателя */
   --tabbar-h: 56px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -29,6 +30,7 @@
     --accent: #0a84ff;
     --red: #ff453a;
     --green: #30d158;
+    --seg-on: #636366;
   }
 }
 
@@ -234,8 +236,8 @@ select.input { appearance: none; -webkit-appearance: none; }
 .sheet > .sheet-body > .entry-editor { border-radius: var(--radius); margin-top: 10px; }
 
 .segmented { display: flex; background: var(--fill); border-radius: 10px; padding: 2px; margin-bottom: 12px; }
-.segmented button { flex: 1; padding: 8px; border-radius: 8px; font-size: 14px; font-weight: 500; }
-.segmented button.on { background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.segmented button { flex: 1; padding: 8px; border-radius: 8px; font-size: 14px; font-weight: 500; color: var(--muted); transition: background 0.15s; }
+.segmented button.on { background: var(--seg-on); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16); }
 
 .palette { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; padding: 6px 2px; }
 .swatch-btn { aspect-ratio: 1; border-radius: 50%; background: var(--c); border: 3px solid transparent; outline: 2px solid transparent; }
@@ -342,7 +344,7 @@ select.input { appearance: none; -webkit-appearance: none; }
 .recipe-card-meta .fav { color: var(--red); margin-right: 4px; }
 .manual-link { display: block; margin: 18px auto 0; }
 
-.nav-bar:has(.nav-actions) { display: flex; align-items: center; justify-content: space-between; }
+.nav-bar:has(.nav-actions, .save-btn) { display: flex; align-items: center; justify-content: space-between; }
 .nav-actions { display: flex; gap: 2px; }
 .fav-btn { font-size: 24px; color: var(--muted); }
 .fav-btn.on { color: var(--red); }
@@ -417,3 +419,9 @@ textarea.input { resize: vertical; font: inherit; line-height: 1.4; }
 .cleanup-title { font-size: 15px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .danger-icon { color: var(--red); }
 .cleanup-note { margin: 10px 4px 0; font-size: 12.5px; }
+
+/* ---------- «Проверить запасы» блоками ---------- */
+.packed-chips { display: flex; flex-wrap: wrap; }
+.stock-chip { max-width: 100%; white-space: normal; text-align: left; }
+
+.chip-mark { width: 15px; height: 15px; display: inline-grid; place-items: center; flex: none; }
