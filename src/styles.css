@@ -426,3 +426,7 @@ textarea.input { resize: vertical; font: inherit; line-height: 1.4; }
 
 .chip-mark { width: 15px; height: 15px; display: inline-grid; place-items: center; flex: none; }
 .month-notes { resize: none; overflow: hidden; min-height: 84px; line-height: 1.4; }
+
+/* клавиатура открыта — нижнее меню не показываем, поле внизу страницы не закрывается */
+body.keyboard-open .tabbar { display: none; }
+body.keyboard-open .content { padding-bottom: 24px; }
