@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useCollection, useStatus, put, update, remove } from '../store'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCollection, useStatus, put, update, remove, getRecord } from '../store'
 import {
   C, BLOCKS, CURRENCIES, money, parseAmount, currentMonth, shiftMonth, monthLabel, monthGenitive,
   copyExpensesFromMonth, expenseTotals, toRub, monthRate, ensureMonthRate, fetchCbrRate, setMonthRate, formatRate,
@@ -110,12 +110,65 @@ export default function Expenses() {
           onAdd={() => setEditing({ block: b.key })} onEdit={(item) => setEditing({ item })} />
       ))}
 
+      <MonthNotes key={month} month={month} />
+
       {editing && (
         <ExpenseSheet month={month} editing={editing} kztPerRub={k} onClose={() => setEditing(null)}
           nextOrder={Math.max(0, ...items.map((e) => e.order || 0)) + 1} />
       )}
       {editingRate && <RateSheet month={month} rate={rate} onClose={() => setEditingRate(false)} />}
     </div>
+  )
+}
+
+/** Заметки к месяцу: свободный текст, сохраняется сам (через секунду после ввода и при выходе из поля). */
+function MonthNotes({ month }) {
+  const id = `note-${month}`
+  const notes = useCollection(C.monthNotes)
+  const saved = notes.find((n) => n.id === id)?.text || ''
+  const [text, setText] = useState(saved)
+  const [focused, setFocused] = useState(false)
+  const ref = useRef(null)
+  const timer = useRef(null)
+
+  // пока не печатаете — показываем то, что пришло с другого телефона
+  useEffect(() => { if (!focused) setText(saved) }, [saved, focused])
+
+  // поле растёт вместе с текстом
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [text])
+
+  const pending = useRef(null) // ещё не сохранённый текст
+  const save = (value) => {
+    clearTimeout(timer.current)
+    pending.current = null
+    if (value === (getRecord(id)?.text || '')) return
+    put(C.monthNotes, { month, text: value }, id)
+  }
+  // переключили месяц или вкладку сразу после ввода — сохраняем то, что успели написать
+  useEffect(() => () => { if (pending.current !== null) save(pending.current) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <>
+      <h2 className="section-title">Заметки на {monthLabel(month).toLowerCase()}</h2>
+      <section className="card notes-card">
+        <textarea ref={ref} className="notes month-notes" value={text} rows={3}
+          placeholder="Что не забыть в этом месяце: оплатить страховку, вернуть долг, отложить на отпуск…"
+          onFocus={() => setFocused(true)}
+          onChange={(e) => {
+            const v = e.target.value
+            setText(v)
+            pending.current = v
+            clearTimeout(timer.current)
+            timer.current = setTimeout(() => save(v), 1000)
+          }}
+          onBlur={() => { setFocused(false); save(text) }} />
+      </section>
+    </>
   )
 }
 

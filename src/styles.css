@@ -425,3 +425,4 @@ textarea.input { resize: vertical; font: inherit; line-height: 1.4; }
 .stock-chip { max-width: 100%; white-space: normal; text-align: left; }
 
 .chip-mark { width: 15px; height: 15px; display: inline-grid; place-items: center; flex: none; }
+.month-notes { resize: none; overflow: hidden; min-height: 84px; line-height: 1.4; }

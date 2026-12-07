@@ -12,6 +12,7 @@ export const C = {
   lists: 'lists', // { name, order, sort: 'added' | 'group' }
   listItems: 'listItems', // { listId, parentId, name, groupId, note, done, order }
   expenses: 'expenses', // { month: 'YYYY-MM', block, name, amount, currency: 'RUB' | 'KZT', done, excluded, order }
+  monthNotes: 'monthNotes', // заметки к месяцу в «Тратах», id note-YYYY-MM: { month, text }
   rates: 'rates', // курс месяца, id rate-YYYY-MM: { month, kztPerRub, source: 'cbr' | 'manual', date }
 }
 
