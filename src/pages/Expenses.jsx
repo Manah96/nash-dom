@@ -4,7 +4,9 @@ import {
   C, BLOCKS, CURRENCIES, money, parseAmount, currentMonth, shiftMonth, monthLabel, monthGenitive, monthInstrumental, monthPrepositional,
   copyExpensesFromMonth, copySource, markMonthCopy, previousMonth, compareMonths, dueInfo, expenseTotals, toRub, monthRate, ensureMonthRate, fetchCbrRate, setMonthRate, formatRate,
 } from '../data'
+import { carryIncome } from '../savings'
 import MonthsChart from './MonthsChart'
+import { SavingsCard } from './Savings'
 import { Check, Field, Icon, Sheet, confirmAction, scrollContentTop } from '../components/ui'
 
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1)
@@ -51,6 +53,9 @@ export default function Expenses() {
     if (month < currentMonth() && !hasKzt) return
     ensureMonthRate(month).catch(() => { /* нет сети — попробуем при следующем открытии */ })
   }, [ready, month, rate?.own, hasKzt])
+
+  // доход прошлого месяца подставляется в новый, как только в нём появились траты
+  useEffect(() => { if (ready) carryIncome(month > currentMonth() ? month : currentMonth()) }, [ready, month, all])
 
   // сводка (в рублях)
   // «Доп. траты» в необходимую сумму не входят, но в потраченное — да
@@ -107,6 +112,8 @@ export default function Expenses() {
         </button>
       </section>
 
+      <SavingsCard all={all} rates={rates} month={month} onOpenMonth={(m) => { setMonth(m); scrollContentTop() }} />
+
       {copyFrom && (
         <div className="card copy-banner">
           <p>{items.length ? `Позиции из ${monthGenitive(copyFrom)} ещё не перенесены.` : 'В этом месяце пока нет позиций.'}</p>
@@ -126,7 +133,7 @@ export default function Expenses() {
       ))}
 
       {before && <button className="btn wide compare-btn" onClick={() => setComparing(true)}>Сравнить с {monthInstrumental(before)}</button>}
-      {hasHistory && <button className="btn wide compare-btn" onClick={() => setCharting(true)}>Траты по месяцам</button>}
+      {hasHistory && <button className="btn wide compare-btn" onClick={() => setCharting(true)}>Статистика по месяцам</button>}
 
       <MonthNotes key={month} month={month} />
 

@@ -527,9 +527,11 @@ body.keyboard-open .content { padding-bottom: 24px; }
 .chart-grid span { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
 .chart-grid i { position: absolute; right: 0; bottom: 2px; font-size: 11px; font-style: normal; color: var(--muted); }
 .chart-bars { right: 54px; display: flex; }
-.chart-bars button { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
-.chart-bars button span { width: calc(100% - 6px); max-width: 24px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent) 45%, var(--card)); }
+.chart-bars button { flex: 1; min-width: 0; height: 100%; position: relative; }
+.chart-bars button span { position: absolute; left: 50%; transform: translateX(-50%); width: calc(100% - 6px); max-width: 24px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent) 45%, var(--card)); }
 .chart-bars button.on span { background: var(--accent); }
+.chart-bars button span.below { border-radius: 0 0 4px 4px; background: color-mix(in srgb, var(--red) 45%, var(--card)); }
+.chart-bars button.on span.below { background: var(--red); }
 .chart-months { display: flex; margin: 4px 54px 0 0; }
 .chart-months span { flex: 1; min-width: 0; text-align: center; font-size: 11px; color: var(--muted); }
 .chart-months span.on { color: var(--text); font-weight: 600; }
@@ -537,3 +539,14 @@ body.keyboard-open .content { padding-bottom: 24px; }
 .chart-table { margin: 14px 0 10px; }
 .chart-row { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .entries > li:last-child .chart-row { border-bottom: 0; }
+
+/* ---------- доход и накопления ---------- */
+.savings { margin-bottom: 14px; }
+.savings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 10px 16px; font-size: 16px; text-align: left; }
+.savings-row + .savings-row { border-top: 1px solid var(--line); }
+.savings-row .hint, .savings-table .hint { display: block; font-size: 13px; }
+.savings-row strong { font-size: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.savings-row .link { color: var(--accent); }
+.savings-table .chart-row > span:last-child { text-align: right; white-space: nowrap; }
+strong.minus { color: var(--red); }
+.savings-table { margin: 14px 0 10px; }

@@ -14,7 +14,9 @@ export const C = {
   listItems: 'listItems', // { listId, parentId, name, groupId, note, done, order, cnt }; cnt = 1 — эта покупка уже засчитана в «Часто покупаю», 0 — ещё нет
   expenses: 'expenses', // { month: 'YYYY-MM', block, name, amount, currency: 'RUB' | 'KZT', done, excluded, order, dueDay }; dueDay — оплатить до этого числа (1–31) или null
   monthNotes: 'monthNotes', // заметки к месяцу в «Тратах», id note-YYYY-MM: { month, text }
-  months: 'months', // служебное про месяц в «Тратах», id month-YYYY-MM: { month, copy: 'done' | 'skip' }
+  months: 'months', // служебное про месяц в «Тратах», id month-YYYY-MM: { month, copy: 'done' | 'skip', checked }; checked — неотмеченное проверили
+  incomes: 'incomes', // общий доход месяца, id income-YYYY-MM: { month, amount | null, currency }
+  savings: 'savings', // одна запись savings: { amount, month, currency } — сколько было накоплено на начало month
   rates: 'rates', // курс месяца, id rate-YYYY-MM: { month, kztPerRub, source: 'cbr' | 'manual', date }
 }
 
@@ -439,7 +441,9 @@ export function copySource(all, months, month) {
 }
 
 export function markMonthCopy(month, copy) {
-  put(C.months, { month, copy }, monthId(month))
+  const id = monthId(month)
+  if (getRecord(id)) update(id, { copy })
+  else put(C.months, { month, copy }, id)
 }
 
 /** Последний месяц с позициями до указанного. */
@@ -468,8 +472,7 @@ export function monthlyTotals(all, rates, field, block = null, count = 12) {
   const out = []
   for (let month = last; month >= first && out.length < count; month = shiftMonth(month, -1)) {
     const items = all.filter((e) => e.month === month && (!block || (known.has(e.block) ? e.block : 'other') === block))
-    // курса ещё не было — берём ближайший более поздний
-    const k = (monthRate(rates, month) || rates.filter((r) => r.month > month && r.kztPerRub > 0).sort((a, b) => (a.month < b.month ? -1 : 1))[0])?.kztPerRub
+    const k = monthRateOrNear(rates, month)?.kztPerRub
     out.unshift({ month, sum: expenseTotals(items, k)[field], empty: !items.length })
   }
   return out
@@ -520,6 +523,12 @@ export function monthRate(rates, month) {
   if (own) return { ...own, own: !isEarlyRate(own) }
   const earlier = rates.filter((r) => r.month < month && r.kztPerRub > 0).sort((a, b) => (a.month < b.month ? 1 : -1))[0]
   return earlier ? { ...earlier, own: false } : null
+}
+
+/** То же, но если курса ещё не было — ближайший более поздний. */
+export function monthRateOrNear(rates, month) {
+  return monthRate(rates, month)
+    || rates.filter((r) => r.month > month && r.kztPerRub > 0).sort((a, b) => (a.month < b.month ? -1 : 1))[0] || null
 }
 
 /** Курс тенге по Центробанку: сколько тенге в 1 рубле. Запасной источник — open.er-api.com. */

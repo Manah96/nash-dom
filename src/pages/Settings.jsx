@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { cloudEnabled, exportData, readBackup, restoreRecords, signIn, signOut, signUp, syncNow, useStatus } from '../store'
 import { SUPABASE_URL } from '../config'
 import { Sheet } from '../components/ui'
+import { SavingsSettings } from './Savings'
 import NotificationSettings from './NotificationSettings'
 import StorageSettings, { formatBytes } from './StorageSettings'
 import { ensureBackup, readCloudBackup, MAX_TOTAL } from '../backups'
@@ -95,6 +96,8 @@ export default function Settings() {
           </>
         )}
       </section>
+
+      <SavingsSettings />
 
       {cloudEnabled && status.user && <NotificationSettings user={status.user} />}
       {!cloudEnabled && import.meta.env.DEV && <NotificationSettings demo />}
