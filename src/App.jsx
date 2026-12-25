@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { cloudEnabled, useStatus } from './store'
+import { cloudEnabled, retrySave, useStatus } from './store'
 import { recolorUnknown, seedDefaults } from './data'
 
 const RECOLOR_FLAG = 'nd.recolor.v1'
@@ -61,6 +61,16 @@ export default function App() {
   return (
     <div className="app">
       <main className="content"><Page key={tab} /></main>
+      {status.saveError && (
+        <div className="save-error" role="alert">
+          <p>
+            <b>Не удалось сохранить на телефоне.</b>{' '}
+            {status.saveError === 'full' ? 'Похоже, закончилось место: освободите его. ' : ''}
+            Не закрывайте приложение, пока это сообщение не исчезнет.
+          </p>
+          <button className="btn" onClick={retrySave}>Повторить</button>
+        </div>
+      )}
       <nav className="tabbar">
         {TABS.map((t) => (
           <button key={t.key} className={tab === t.key ? 'on' : ''} onClick={() => { setTab(t.key); scrollContentTop() }}>

@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { ready } from './store'
 import './styles.css'
 
 // Поле, в котором открывается клавиатура (текст, число, поиск…), а не галочка или переключатель.
@@ -28,8 +29,10 @@ document.addEventListener('focusout', () => {
   }, 100)
 })
 
-createRoot(document.getElementById('root')).render(
+const root = createRoot(document.getElementById('root'))
+root.render(<div className="splash" />)
+ready.then(() => root.render(
   <StrictMode>
     <App />
   </StrictMode>
-)
+))

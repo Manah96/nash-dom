@@ -1,14 +1,16 @@
 // Локальное хранилище с синхронизацией через Supabase.
 //
 // Все данные — это записи { id, collection, data, updated_at, deleted } в одной таблице `records`.
-// Записи сначала сохраняются на устройстве (localStorage), затем отправляются в облако.
+// Записи сначала сохраняются на устройстве (IndexedDB, см. localdb.js), затем отправляются в облако.
 // Конфликты решаются по правилу «побеждает более поздняя правка» (updated_at).
 // Удаление — мягкое (deleted = true), чтобы оно доходило до второго телефона.
 
 import { useSyncExternalStore } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config'
+import { readAll, writeRows } from './localdb'
 
+// Прежнее место хранения. Нужно для переноса данных и как запасной вариант, если IndexedDB недоступна.
 const LS_RECORDS = 'nd.records.v1'
 const LS_PENDING = 'nd.pending.v1'
 const LS_CURSOR = 'nd.cursor.v1'
@@ -22,6 +24,7 @@ export const supabase = cloudEnabled
 /** @type {Map<string, {id:string, collection:string, data:object, updated_at:number, deleted:boolean}>} */
 let records = new Map()
 let pending = new Set()
+let cursor = null // до какого момента получены изменения из облака
 const listeners = new Set()
 const collectionCache = new Map()
 let batchDepth = 0
@@ -33,27 +36,105 @@ let status = {
   user: null,
   error: null,
   lastSync: null,
+  saveError: null, // не удалось сохранить на телефоне: 'full' (нет места) | 'other'
 }
 
 // ---------- загрузка / сохранение на устройстве ----------
 
-function loadLocal() {
+const dirty = new Set() // записи, изменённые после последнего сохранения
+let cursorDirty = false
+let useFallback = false // IndexedDB недоступна — работаем по-старому, через localStorage
+let saving = false
+let retryTimer = null
+
+/** Данные из прежнего хранилища или null, если их там нет / они не читаются. */
+function readLegacy() {
   try {
-    const arr = JSON.parse(localStorage.getItem(LS_RECORDS) || '[]')
-    records = new Map(arr.map((r) => [r.id, r]))
-    pending = new Set(JSON.parse(localStorage.getItem(LS_PENDING) || '[]'))
+    const raw = localStorage.getItem(LS_RECORDS)
+    if (!raw) return null
+    return {
+      rows: JSON.parse(raw),
+      pending: new Set(JSON.parse(localStorage.getItem(LS_PENDING) || '[]')),
+      cursor: localStorage.getItem(LS_CURSOR),
+    }
   } catch (e) {
-    console.error('Не удалось прочитать локальные данные', e)
+    console.error('Не удалось прочитать прежние данные', e)
+    return null
   }
 }
 
-function persist() {
+async function loadLocal() {
+  let stored = { rows: [], cursor: null }
   try {
-    localStorage.setItem(LS_RECORDS, JSON.stringify([...records.values()]))
-    localStorage.setItem(LS_PENDING, JSON.stringify([...pending]))
+    stored = await readAll()
   } catch (e) {
-    console.error('Не удалось сохранить данные', e)
+    console.error('IndexedDB недоступна', e)
+    useFallback = true
   }
+  for (const { pending: isPending, ...r } of stored.rows) {
+    records.set(r.id, r)
+    if (isPending) pending.add(r.id)
+  }
+  cursor = stored.cursor
+
+  // Перенос из прежнего хранилища: берём всё, чего в новом нет или что там старее.
+  // Старую копию удаляем лишь при следующем запуске, когда из нового хранилища прочиталось всё до единой записи.
+  const legacy = readLegacy()
+  if (legacy) {
+    for (const r of legacy.rows) {
+      const own = records.get(r.id)
+      if (own && own.updated_at >= r.updated_at) continue
+      records.set(r.id, r)
+      if (legacy.pending.has(r.id)) pending.add(r.id)
+      else pending.delete(r.id)
+      dirty.add(r.id)
+    }
+    if (!cursor && legacy.cursor) {
+      cursor = legacy.cursor
+      cursorDirty = true
+    }
+    if (!useFallback) {
+      if (dirty.size || cursorDirty) await persist()
+      else [LS_RECORDS, LS_PENDING, LS_CURSOR].forEach((k) => localStorage.removeItem(k))
+    }
+  }
+}
+
+function saveFallback() {
+  localStorage.setItem(LS_RECORDS, JSON.stringify([...records.values()]))
+  localStorage.setItem(LS_PENDING, JSON.stringify([...pending]))
+  if (cursor) localStorage.setItem(LS_CURSOR, cursor)
+}
+
+/** Сохранить изменения на телефоне. Одновременно идёт только одна запись, остальное ждёт следующей. */
+async function persist() {
+  if (saving) return
+  saving = true
+  clearTimeout(retryTimer)
+  let failure = null
+  while (!failure && (dirty.size || cursorDirty)) {
+    const ids = [...dirty]
+    dirty.clear()
+    cursorDirty = false
+    try {
+      if (useFallback) saveFallback()
+      else await writeRows(ids.map((id) => ({ ...records.get(id), pending: pending.has(id) })), cursor)
+    } catch (e) {
+      console.error('Не удалось сохранить данные', e)
+      failure = e
+      ids.forEach((id) => dirty.add(id))
+      cursorDirty = true
+    }
+  }
+  saving = false
+  const saveError = !failure ? null : /quota/i.test(`${failure.name} ${failure.message}`) ? 'full' : 'other'
+  if (saveError !== status.saveError) setStatus({ saveError })
+  if (failure) retryTimer = setTimeout(persist, 10_000)
+}
+
+/** Повторить сохранение (кнопка в сообщении об ошибке). */
+export function retrySave() {
+  return persist()
 }
 
 function emit() {
@@ -122,6 +203,7 @@ function stamp() {
 function write(id, collection, data, deleted = false, updatedAt = stamp()) {
   records.set(id, { id, collection, data, updated_at: updatedAt, deleted })
   pending.add(id)
+  dirty.add(id)
   emit()
   schedulePush()
 }
@@ -209,6 +291,7 @@ function mergeRemote(row) {
     deleted: Boolean(row.deleted),
   })
   pending.delete(row.id)
+  dirty.add(row.id)
   return true
 }
 
@@ -232,21 +315,24 @@ async function push() {
     if (error) throw error
   }
   for (const [id, ts] of sent) {
-    if (records.get(id)?.updated_at === ts) pending.delete(id)
+    if (records.get(id)?.updated_at === ts) {
+      pending.delete(id)
+      dirty.add(id)
+    }
   }
   persist()
 }
 
 async function pull() {
-  const cursor = localStorage.getItem(LS_CURSOR) || '1970-01-01T00:00:00Z'
-  let maxTs = cursor
+  const since = cursor || '1970-01-01T00:00:00Z'
+  let maxTs = since
   let changed = false
   const PAGE = 1000
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
       .from('records')
       .select('id, collection, data, updated_at, deleted, server_ts')
-      .gte('server_ts', cursor)
+      .gte('server_ts', since)
       .order('server_ts', { ascending: true })
       .order('id', { ascending: true })
       .range(from, from + PAGE - 1)
@@ -257,8 +343,12 @@ async function pull() {
     }
     if (data.length < PAGE) break
   }
-  localStorage.setItem(LS_CURSOR, maxTs)
+  if (maxTs !== cursor) {
+    cursor = maxTs
+    cursorDirty = true
+  }
   if (changed) emit()
+  else persist()
 }
 
 function describeError(e) {
@@ -345,10 +435,12 @@ function translateAuthError(msg) {
 
 // ---------- запуск ----------
 
-loadLocal()
-lastStamp = Math.max(0, ...[...records.values()].map((r) => r.updated_at))
+function start() {
+  for (const r of records.values()) lastStamp = Math.max(lastStamp, r.updated_at)
+  document.addEventListener('visibilitychange', () => { if (status.saveError) persist() })
+  navigator.storage?.persist?.().catch(() => {}) // просим телефон не удалять данные при нехватке места
 
-if (cloudEnabled) {
+  if (!cloudEnabled) return
   supabase.auth.getSession().then(({ data }) => onUser(data.session?.user))
   supabase.auth.onAuthStateChange((_event, session) => onUser(session?.user))
   window.addEventListener('online', () => syncNow())
@@ -358,3 +450,6 @@ if (cloudEnabled) {
   })
   setInterval(() => syncNow(), 60_000)
 }
+
+/** Данные прочитаны с телефона — можно показывать приложение. */
+export const ready = loadLocal().catch((e) => console.error(e)).then(start)
