@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { getCollection, put, update } from '../src/store'
-import { C, markMonthCopy } from '../src/data'
+import { C, currentMonth, markMonthCopy, shiftMonth } from '../src/data'
 import {
   carryIncome, getSavings, incomeOf, markChecked, monthSaving, monthlySavings, savingsTotal, setIncome, setSavings, uncheckedMonth,
 } from '../src/savings'
@@ -11,7 +11,7 @@ beforeEach(async () => { await clean(); setToday('2027-02-15T12:00:00') })
 const get = (c) => getCollection(c)
 const add = (month, amount, x = {}) => put(C.expenses, { month, block: 'required', name: 'П', amount, currency: 'RUB', done: true, excluded: false, order: 1, ...x })
 const saving = (month) => monthSaving(get(C.expenses), get(C.incomes), get(C.rates), month)
-const total = () => savingsTotal(get(C.expenses), get(C.incomes), get(C.rates), getSavings(get(C.savings)))
+const total = (upTo) => savingsTotal(get(C.expenses), get(C.incomes), get(C.rates), getSavings(get(C.savings)), upTo)
 const unchecked = () => uncheckedMonth(get(C.expenses), get(C.incomes), get(C.rates), get(C.months), getSavings(get(C.savings)))
 
 describe('Отложено за месяц', () => {
@@ -41,25 +41,32 @@ describe('Накоплено всего', () => {
     setIncome('2027-01', 200000); add('2027-01', 230000)
     setIncome('2027-02', 200000); add('2027-02', 1)
   })
-  it('начальная сумма плюс закончившиеся месяцы, текущий не входит', () => {
-    expect(total().rows.map((r) => [r.month, r.saved, r.total])).toEqual([['2026-12', 40000, 340000], ['2027-01', -30000, 310000]])
-    expect(total().total).toBe(310000)
+  it('начальная сумма плюс все месяцы, текущий — по прогнозу', () => {
+    add('2027-02', 49999, { done: false })
+    expect(total().total).toBe(460000)
+    expect(total().rows.at(-1)).toMatchObject({ month: '2027-02', saved: 150000, forecast: true })
   })
-  it('в первый день нового месяца прошлый входит сам', () => {
-    setToday('2027-02-28T23:59:00'); expect(total().rows).toHaveLength(2)
-    setToday('2027-03-01T00:01:00'); expect(total().rows).toHaveLength(3)
+  it('в прошлом месяце — сколько было к его концу', () => {
+    expect(total(shiftMonth(currentMonth(), -1)).rows.map((r) => [r.month, r.saved, r.total])).toEqual([['2026-12', 40000, 340000], ['2027-01', -30000, 310000]])
+    expect(total('2027-01').total).toBe(310000)
+    expect(total('2026-12').total).toBe(340000)
+  })
+  it('в первый день нового месяца прогноз сменяется отмеченным', () => {
+    add('2027-02', 49999, { done: false })
+    setToday('2027-02-28T23:59:00'); expect(total().rows.at(-1)).toMatchObject({ forecast: true, saved: 150000 })
+    setToday('2027-03-01T00:01:00'); expect(total().rows.at(-1)).toMatchObject({ forecast: false, saved: 199999 })
   })
   it('правка прошлого пересчитывает всё', () => {
     add('2026-12', 10000)
-    expect(total().total).toBe(300000)
+    expect(total('2027-01').total).toBe(300000)
   })
   it('новая начальная сумма не считает прошлое дважды', () => {
     setSavings(500000, '2027-02')
-    expect(total().total).toBe(500000)
+    expect(total().total).toBe(699999)
   })
   it('без начальной суммы — с нуля от первого дохода; месяц без дохода пропускается', () => {
     setIncome('2027-01', null)
-    expect(savingsTotal(get(C.expenses), get(C.incomes), [], null)).toMatchObject({ start: '2026-12', total: 40000 })
+    expect(savingsTotal(get(C.expenses), get(C.incomes), [], null)).toMatchObject({ start: '2026-12', total: 239999 })
   })
 })
 

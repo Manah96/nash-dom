@@ -88,7 +88,7 @@ describe('Страницы', () => {
     await act(async () => document.querySelector('.sheet .btn.primary').click())
     const page = text().replace(/[\u00a0\u202f]/g, ' ')
     expect(page).toContain('+7 000 ₽')
-    expect(page).toContain('300 000 ₽')
+    expect(page).toContain('307 000 ₽') // накопленное вместе с прогнозом
   })
   it('меню: продукты дня уходят в покупки', async () => {
     const id = put(C.recipes, { title: 'Омлет', servings: 2, ingredients: ['Яйца - 4 шт.', 'Молоко - 100 мл'], steps: [{ text: 'Смешать' }] })

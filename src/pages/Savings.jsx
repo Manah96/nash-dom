@@ -14,7 +14,7 @@ export function SavingsCard({ all, rates, month, onOpenMonth }) {
   const savings = getSavings(useCollection(C.savings))
   const [sheet, setSheet] = useState(null) // 'income' | 'savings'
   const m = monthSaving(all, incomes, rates, month)
-  const { total } = savingsTotal(all, incomes, rates, savings)
+  const { total, start } = savingsTotal(all, incomes, rates, savings, month)
   const unchecked = uncheckedMonth(all, incomes, rates, months, savings)
   const showUnchecked = unchecked && (month === unchecked.month || month === currentMonth())
 
@@ -46,9 +46,11 @@ export function SavingsCard({ all, rates, month, onOpenMonth }) {
             <span>Доход<span className="hint">Укажите, чтобы видеть, сколько получается отложить</span></span><span className="link">Указать</span>
           </button>
         )}
-        {(m || savings) && (
+        {(m || savings) && month >= start && (
           <button className="savings-row" onClick={() => setSheet('savings')}>
-            <span>Накоплено всего<span className="hint">на начало {monthGenitive(currentMonth())}</span></span><Signed2 value={total} />
+            <span>Накоплено всего<span className="hint">
+              {!m ? 'доход за этот месяц не указан' : m.forecast ? 'вместе с тем, что получится отложить' : `к концу ${monthGenitive(month)}`}
+            </span></span><Signed2 value={total} />
           </button>
         )}
       </section>
@@ -87,18 +89,19 @@ function SavingsSheet({ all, rates, onOpenMonth, onClose }) {
   const savings = getSavings(useCollection(C.savings))
   const [editing, setEditing] = useState(false)
   const { start, base, total, rows } = savingsTotal(all, incomes, rates, savings)
+  const forecast = rows.at(-1)?.forecast
   if (editing) return <SavingsEditSheet onClose={() => setEditing(false)} />
   return (
     <Sheet title="Накопления" onClose={onClose}>
       <section className="card pad chart-lead">
-        <span className="hint">Накоплено на начало {monthGenitive(currentMonth())}</span>
+        <span className="hint">{forecast ? `К концу ${monthGenitive(currentMonth())} — прогноз` : `Накоплено на начало ${monthGenitive(currentMonth())}`}</span>
         <Signed2 value={total} />
       </section>
       <ul className="entries savings-table">
         {[...rows].reverse().map((r) => (
           <li key={r.month}>
             <button className="chart-row" onClick={() => onOpenMonth(r.month)}>
-              <span>{monthLabel(r.month)}<span className="hint">{money(r.income)} − {money(Math.round(r.spent))}</span></span>
+              <span>{monthLabel(r.month)}{r.forecast && ' · прогноз'}<span className="hint">{money(r.income)} − {money(Math.round(r.spent))}</span></span>
               <span><Signed value={r.saved} /><span className="hint">всего {r.total < 0 ? signed(r.total) : money(Math.round(r.total))}</span></span>
             </button>
           </li>
@@ -109,7 +112,7 @@ function SavingsSheet({ all, rates, onOpenMonth, onClose }) {
           </button>
         </li>
       </ul>
-      <p className="hint">{monthLabel(currentMonth())} добавится сюда, когда закончится. Если исправить прошлый месяц, всё пересчитается само.</p>
+      <p className="hint">{forecast ? 'Текущий месяц посчитан так, как будто оплачено всё, что записано. Когда он закончится, останется только отмеченное.' : 'Текущий месяц добавится, когда вы укажете его доход.'} Если исправить прошлый месяц, всё пересчитается само.</p>
     </Sheet>
   )
 }
@@ -131,7 +134,7 @@ export function SavingsEditSheet({ onClose }) {
             {months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
           </select>
         </Field>
-        <p className="hint">Дальше приложение само прибавляет то, что осталось от дохода в каждом закончившемся месяце. Если сумма разойдётся с настоящей, введите новую и выберите текущий месяц.</p>
+        <p className="hint">Дальше приложение само прибавляет то, что осталось от дохода в каждом месяце. Если сумма разойдётся с настоящей, введите новую и выберите текущий месяц.</p>
         <div className="row-actions">
           <button type="button" className="btn" onClick={onClose}>Отмена</button>
           <button className="btn primary">Сохранить</button>

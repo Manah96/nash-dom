@@ -50,17 +50,17 @@ export const getSavings = (list) => list.find((s) => s.id === SAVINGS_ID) || nul
 export const setSavings = (amount, month) => put(C.savings, { amount, month, currency: 'RUB' }, SAVINGS_ID)
 
 /**
- * Накоплено всего: начальная сумма + закончившиеся месяцы с доходом. rows — от старых к новым.
+ * Накоплено к концу месяца upTo: начальная сумма + все месяцы с доходом; текущий и будущие — по прогнозу (forecast).
+ * rows — от старых к новым.
  * Начальную сумму не указали — отсчёт с нуля от первого месяца с доходом.
  */
-export function savingsTotal(all, incomes, rates, savings) {
-  const now = currentMonth()
+export function savingsTotal(all, incomes, rates, savings, upTo = currentMonth()) {
   const first = incomes.reduce((min, i) => (i.amount > 0 && (!min || i.month < min) ? i.month : min), '')
-  const start = savings?.month || first || now
+  const start = savings?.month || first || currentMonth()
   const base = savings?.amount || 0
   let total = base
   const rows = []
-  for (let month = start; month < now; month = shiftMonth(month, 1)) {
+  for (let month = start; month <= upTo; month = shiftMonth(month, 1)) {
     const m = monthSaving(all, incomes, rates, month)
     if (!m) continue
     total += m.saved
