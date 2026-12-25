@@ -511,3 +511,7 @@ body.keyboard-open .content { padding-bottom: 24px; }
 .week-sub-hint { margin: 0 4px 8px; }
 .entries + .week-sub-hint { margin-top: 14px; }
 .recipe-detail .btn.wide.to-menu { margin-top: 10px; }
+.week-buy { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 44px; color: var(--accent); font-size: 15px; font-weight: 500; border-top: 1px solid var(--line); }
+.week-buy:active { background: var(--fill); }
+.week-day .week-note { margin: 0; padding: 10px 14px; font-size: 14px; border-top: 1px solid var(--line); }
+.week-all { background: var(--card); color: var(--accent); }

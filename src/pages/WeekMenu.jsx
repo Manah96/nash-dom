@@ -13,15 +13,19 @@ const WEEK_NAMES = { '-1': 'Прошлая неделя', 0: 'Эта недел�
 /** Вкладка «Меню»: блюда по дням недели. */
 export default function WeekMenu({ recipes, week, setWeek, onOpen }) {
   const all = useCollection(C.menu)
-  const [sheet, setSheet] = useState(null) // { add: день } | { edit: id } | 'products'
-  const [note, setNote] = useState('')
+  const [sheet, setSheet] = useState(null) // { add: день } | { edit: id } | { products: день или 'week' }
+  const [note, setNote] = useState(null) // { where: день или 'week', text } — что добавили в покупки
   const days = weekDays(week)
   const now = today()
   const byId = new Map(recipes.map((r) => [r.id, r]))
   const dishes = sortDishes(all.filter((d) => d.date >= days[0] && d.date <= days[6]))
   const withProducts = dishes.map((dish) => ({ dish, recipe: byId.get(dish.recipeId) })).filter((p) => p.recipe?.ingredients?.length)
   const edited = sheet?.edit && all.find((d) => d.id === sheet.edit)
-  const go = (w) => { setNote(''); setWeek(w) }
+  const openProducts = (where) => { setNote(null); setSheet({ products: where }) }
+  const noteAt = (where) => note?.where === where && (
+    <p className="added-note week-note"><Icon name="check" size={16} stroke={3} /> {note.text}</p>
+  )
+  const go = (w) => { setNote(null); setWeek(w) }
 
   return (
     <>
@@ -62,21 +66,26 @@ export default function WeekMenu({ recipes, week, setWeek, onOpen }) {
               </div>
             )
           })}
+          {day >= now && withProducts.some((p) => p.dish.date === day && !p.dish.inList) && (
+            <button className="week-buy" onClick={() => openProducts(day)} aria-label={`Продукты в покупки: ${dayLabel(day)}`}><Icon name="cart" size={18} /> Продукты в покупки</button>
+          )}
+          {noteAt(day)}
         </section>
       ))}
 
-      {note && <p className="added-note"><Icon name="check" size={16} stroke={3} /> {note}</p>}
+      {noteAt('week')}
       {withProducts.length > 0 ? (
-        <button className="btn primary wide" onClick={() => { setNote(''); setSheet('products') }}><Icon name="cart" size={19} /> Продукты в покупки</button>
+        <button className="btn wide week-all" onClick={() => openProducts('week')}>Продукты на всю неделю</button>
       ) : (
-        <p className="hint week-hint">Нажмите «+» у дня и выберите рецепт из «Моей книги». Потом продукты на всю неделю можно отправить в покупки одной кнопкой.</p>
+        <p className="hint week-hint">Нажмите «+» у дня и выберите рецепт из «Моей книги». Потом под блюдами этого дня появится кнопка «Продукты в покупки».</p>
       )}
 
       {sheet?.add && <AddDishSheet day={sheet.add} recipes={recipes} onClose={() => setSheet(null)} />}
       {edited && <DishSheet key={edited.id} dish={edited} recipe={byId.get(edited.recipeId)} onClose={() => setSheet(null)} />}
-      {sheet === 'products' && (
-        <ProductsSheet pairs={withProducts} onClose={() => setSheet(null)}
-          onDone={(text) => { setSheet(null); setNote(text) }} />
+      {sheet?.products && (
+        <ProductsSheet day={sheet.products === 'week' ? null : sheet.products} onClose={() => setSheet(null)}
+          pairs={sheet.products === 'week' ? withProducts : withProducts.filter((p) => p.dish.date === sheet.products)}
+          onDone={(text) => { setNote({ where: sheet.products, text }); setSheet(null) }} />
       )}
     </>
   )
@@ -142,9 +151,10 @@ function DishSheet({ dish, recipe, onClose }) {
   )
 }
 
-function ProductsSheet({ pairs, onClose, onDone }) {
-  // прошедшие дни и то, что уже отправляли, сразу не отмечены
-  const [chosen, setChosen] = useState(() => new Set(pairs.filter((p) => !p.dish.inList && p.dish.date >= today()).map((p) => p.dish.id)))
+/** Продукты для блюд одного дня (day) или всей недели (day = null). */
+function ProductsSheet({ day, pairs, onClose, onDone }) {
+  // то, что уже отправляли, сразу не отмечено; в списке на неделю — ещё и прошедшие дни
+  const [chosen, setChosen] = useState(() => new Set(pairs.filter((p) => !p.dish.inList && (day || p.dish.date >= today())).map((p) => p.dish.id)))
   const [changed, setChanged] = useState(() => new Map()) // продукты, у которых отметку поменяли вручную
   const active = pairs.filter((p) => chosen.has(p.dish.id))
   const products = mergeProducts(active)
@@ -161,14 +171,14 @@ function ProductsSheet({ pairs, onClose, onDone }) {
   }
 
   return (
-    <Sheet title="Продукты в покупки" onClose={onClose}
+    <Sheet title={day ? dayLabel(day) : 'Вся неделя'} onClose={onClose}
       footer={<button className="btn primary wide no-top" disabled={!buy.length} onClick={send}>Добавить {buy.length} в «{listName}»</button>}>
       <h3 className="week-sub">Блюда</h3>
       <ul className="entries">
         {pairs.map(({ dish, recipe }) => (
           <li key={dish.id}>
             <Row on={chosen.has(dish.id)} onClick={() => toggleDish(dish.id)} name={recipe.title}
-              meta={dish.inList ? '✓ в покупках' : weekday(dish.date)} />
+              meta={dish.inList ? '✓ в покупках' : day ? '' : weekday(dish.date)} />
           </li>
         ))}
       </ul>
