@@ -11,6 +11,8 @@ const sha = out('git rev-parse --short HEAD')
 const name = out('git config user.name')
 const email = out('git config user.email')
 
+// если хоть одна проверка не прошла, скрипт здесь остановится и сайт не изменится
+run('npm test')
 run('npm run build')
 writeFileSync('dist/.nojekyll', '')
 run('git init -q -b gh-pages', 'dist')
