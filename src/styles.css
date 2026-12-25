@@ -46,8 +46,11 @@ h1, h2, h3, p { margin: 0; }
 /* Документ не прокручивается: прокручивается только .content внутри закреплённого .app.
    Так iOS не «уводит» нижнюю панель при прокрутке и после закрытия клавиатуры. */
 .app { position: fixed; inset: 0; overflow: hidden; }
-.content { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior-y: contain;
+.content { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
   padding: calc(var(--safe-top) + 8px) 16px calc(var(--tabbar-h) + var(--safe-bottom) + 24px); }
+/* полосу прокрутки не показываем: она проезжала под строками списка */
+.content, .sheet-body { scrollbar-width: none; }
+.content::-webkit-scrollbar, .sheet-body::-webkit-scrollbar { display: none; }
 .content > * { max-width: 640px; margin-left: auto; margin-right: auto; }
 .splash { min-height: 100dvh; background: var(--bg); }
 
@@ -72,7 +75,7 @@ h1, h2, h3, p { margin: 0; }
 .icon-btn.small { width: 32px; height: 32px; font-size: 17px; }
 .link-btn { color: var(--accent); font-size: 15px; padding: 6px 2px; }
 
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 16px;
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 6px 16px; line-height: 1.2;
   border-radius: 12px; background: var(--fill); color: var(--accent); font-weight: 600; font-size: 16px; }
 .btn:active { filter: brightness(0.92); }
 .btn.primary { background: var(--accent); color: #fff; }
@@ -84,7 +87,11 @@ h1, h2, h3, p { margin: 0; }
 .row-actions .btn.danger { margin-right: auto; }
 
 .input { width: 100%; padding: 12px 14px; border-radius: 12px; border: 0; background: var(--fill); outline: none; margin-bottom: 10px; }
-select.input { appearance: none; -webkit-appearance: none; }
+input { text-overflow: ellipsis; }
+input::placeholder { text-overflow: ellipsis; }
+select.input { appearance: none; -webkit-appearance: none; padding-right: 36px; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9l7 7 7-7'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 13px center; }
 .field { display: block; margin-top: 12px; }
 .field-label { display: block; font-size: 13px; color: var(--muted); margin: 0 4px 6px; }
 .field input:not(.input) { width: 100%; padding: 10px 12px; border-radius: 10px; border: 0; background: var(--fill); outline: none; }
@@ -132,6 +139,8 @@ select.input { appearance: none; -webkit-appearance: none; }
   font-size: 15px; white-space: nowrap; background: color-mix(in srgb, var(--cc) 16%, var(--card)); color: var(--text);
   border: 1.5px solid color-mix(in srgb, var(--cc) 35%, transparent); }
 .chip .dot { background: var(--cc); }
+.chip { max-width: 78vw; }
+.chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chip.big { padding: 10px 14px; font-weight: 500; }
 .chip.on { background: var(--cc); color: #fff; border-color: var(--cc); }
 .chip.temp { background: var(--card); border: 2px solid var(--cc); font-weight: 600;
@@ -206,7 +215,8 @@ select.input { appearance: none; -webkit-appearance: none; }
 .back-btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .detail-card { padding: 14px 16px; border-left: 6px solid var(--c); }
 .detail-title { display: flex; align-items: center; gap: 12px; }
-.title-input { flex: 1; min-width: 0; font-size: 24px; font-weight: 700; border: 0; outline: none; background: transparent; padding: 4px 0; }
+.title-input { flex: 1; min-width: 0; font-size: 24px; font-weight: 700; border: 0; outline: none; background: transparent; padding: 4px 0;
+  resize: none; overflow: hidden; line-height: 1.2; font-family: inherit; }
 .detail .btn.wide { margin-top: 24px; background: var(--card); }
 
 /* ---------- нижний лист ---------- */
@@ -250,7 +260,8 @@ select.input { appearance: none; -webkit-appearance: none; }
 
 .summary { padding: 16px; margin-bottom: 14px; }
 .summary-row { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 0; font-size: 17px; }
-.summary-row strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.summary-row { gap: 12px; }
+.summary-row strong { white-space: nowrap; font-size: 22px; font-variant-numeric: tabular-nums; }
 .summary-row.left { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .summary-split.extra { color: var(--red); }
 .summary-split { font-size: 13px; color: var(--muted); text-align: right; margin: -2px 0 4px; font-variant-numeric: tabular-nums; }
@@ -466,7 +477,7 @@ body.keyboard-open .content { padding-bottom: 24px; }
 .item-qty { margin-left: 8px; font-size: 15px; font-weight: 600; }
 
 /* ---------- сравнение месяцев ---------- */
-.compare-btn { margin: 0 0 4px; }
+.compare-btn { margin: 0 0 4px; background: var(--card); }
 .compare-lead { font-size: 17px; margin: 4px 4px 12px; }
 .compare { padding: 4px 14px; margin-bottom: 10px; }
 .compare-row { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px; padding: 10px 0; font-size: 15px; font-variant-numeric: tabular-nums; }
@@ -550,3 +561,9 @@ body.keyboard-open .content { padding-bottom: 24px; }
 .savings-table .chart-row > span:last-child { text-align: right; white-space: nowrap; }
 strong.minus { color: var(--red); }
 .savings-table { margin: 14px 0 10px; }
+
+/* В тёмной теме окна светлее страницы, иначе чёрное окно сливается с чёрным фоном */
+@media (prefers-color-scheme: dark) {
+  .sheet { --bg: #1c1c1e; --card: #2c2c2e; }
+}
+.ing-name { overflow-wrap: anywhere; min-width: 0; }

@@ -192,7 +192,7 @@ export function AddBar({ placeholder, onAdd }) {
           {suggestions.map((p) => (
             <button type="button" key={p.id} className="chip" style={{ '--c': byId.get(p.groupId)?.color || '#8E8E93' }}
               onMouseDown={(e) => e.preventDefault()} onClick={() => submit(p.name, groupId || p.groupId)}>
-              <span className="dot" />{p.name}
+              <span className="dot" /><span className="chip-name">{p.name}</span>
             </button>
           ))}
         </div>

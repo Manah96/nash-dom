@@ -55,9 +55,14 @@ export const BLOCKS = [
 
 // ---------- форматирование ----------
 
-const moneyFmt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
+const moneyFmt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
+const kopecksFmt = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export const CURRENCIES = { RUB: '₽', KZT: '₸' }
-export const money = (n, currency = 'RUB') => `${moneyFmt.format(Math.round((Number(n) || 0) * 100) / 100)} ${CURRENCIES[currency] || '₽'}`
+/** «45 250 ₽», «45 250,50 ₽»; пробел перед знаком неразрывный, чтобы «₽» не уезжал на другую строку. */
+export const money = (n, currency = 'RUB') => {
+  const v = Math.round((Number(n) || 0) * 100) / 100
+  return `${(Number.isInteger(v) ? moneyFmt : kopecksFmt).format(v)}\u00a0${CURRENCIES[currency] || '₽'}`
+}
 
 export function parseAmount(s) {
   const n = Number(String(s ?? '').replace(/\s/g, '').replace(',', '.'))

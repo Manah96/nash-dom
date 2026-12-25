@@ -213,6 +213,14 @@ function ItemDetail({ itemId, items, groupsById, backLabel, onBack, onOpen }) {
   const [note, setNote] = useState(item?.note || '')
   const back = useRef(onBack) // свайп «Назад» тоже сохраняет правки названия и заметки
   const swipeRef = useSwipeBack(() => back.current())
+  // длинное название видно целиком: поле растёт вместе с текстом
+  const titleRef = useRef(null)
+  useLayoutEffect(() => {
+    const el = titleRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [name])
   if (!item) return null
   const kids = childrenOf(items, item.id)
   const listItems = items.filter((i) => i.listId === item.listId)
@@ -237,8 +245,9 @@ function ItemDetail({ itemId, items, groupsById, backLabel, onBack, onOpen }) {
       <section className="card detail-card">
         <div className="detail-title">
           <Check checked={item.done} color={color} onChange={(v) => setItemDone(item.id, v)} />
-          <input className="title-input" value={name} onChange={(e) => setName(e.target.value)} onBlur={saveName}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} aria-label="Название" />
+          <textarea ref={titleRef} className="title-input" rows={1} value={name} enterKeyHint="done" onBlur={saveName}
+            onChange={(e) => setName(e.target.value.replace(/\n/g, ' '))}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }} aria-label="Название" />
         </div>
         <Field label="Количество или заметка">
           <input value={note} onChange={(e) => setNote(e.target.value)} onBlur={saveNote} placeholder="Например, 2 шт, 1 кг, «по акции»" />
@@ -319,7 +328,7 @@ function Reminders({ rootItems, allItems, groupsById, ensureList, onEdit, onOpen
       <div className="scroller chips">
         {temp.map((i) => (
           <button key={i.id} className="chip big temp" style={{ '--c': groupColor(groupsById, i.groupId) }} onClick={() => onOpenItem(i)}>
-            <span className="dot" />{i.name}
+            <span className="dot" /><span className="chip-name">{i.name}</span>
           </button>
         ))}
         {sorted.length === 0 && temp.length === 0 && (
@@ -330,7 +339,7 @@ function Reminders({ rootItems, allItems, groupsById, ensureList, onEdit, onOpen
           return (
             <button key={r.id} className={`chip big ${on ? 'on' : ''}`} style={{ '--c': groupColor(groupsById, r.groupId) }}
               onClick={() => toggleFromCarousel(inList, ensureList, r.name, r.groupId)}>
-              {on ? <Icon name="check" size={15} stroke={3} /> : <span className="dot" />}{r.name}
+              {on ? <Icon name="check" size={15} stroke={3} /> : <span className="dot" />}<span className="chip-name">{r.name}</span>
             </button>
           )
         })}
@@ -380,7 +389,7 @@ function Frequent({ rootItems, groupsById, ensureList, onEdit }) {
                 const on = inList.has(norm(p.name))
                 return (
                   <button key={p.id} className={`chip ${on ? 'on' : ''}`} onClick={() => toggleFromCarousel(inList, ensureList, p.name, p.groupId)}>
-                    {on && <Icon name="check" size={14} stroke={3} />}{p.name}
+                    {on && <Icon name="check" size={14} stroke={3} />}<span className="chip-name">{p.name}</span>
                   </button>
                 )
               })}
@@ -465,7 +474,7 @@ function StockSheet({ rootItems, listName, groupsById, ensureList, onClose }) {
                 return (
                   <button key={s.id} data-id={s.id} className={`chip big stock-chip ${on ? 'on' : ''}`} style={{ '--c': group.color }}
                     onClick={() => toggleFromCarousel(inList, ensureList, s.name, s.groupId)} aria-pressed={on}>
-                    <span className="chip-mark">{on ? <Icon name="check" size={15} stroke={3} /> : <span className="dot" />}</span>{s.name}
+                    <span className="chip-mark">{on ? <Icon name="check" size={15} stroke={3} /> : <span className="dot" />}</span><span className="chip-name">{s.name}</span>
                   </button>
                 )
               }} />

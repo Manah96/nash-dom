@@ -280,7 +280,7 @@ function ExpenseBlock({ block, items, kztPerRub, onAdd, onEdit }) {
 function ExpenseSheet({ month, editing, kztPerRub, onClose, nextOrder }) {
   const item = editing.item
   const [name, setName] = useState(item?.name || '')
-  const [amount, setAmount] = useState(item ? String(item.amount ?? '') : '')
+  const [amount, setAmount] = useState(item ? String(item.amount ?? '').replace('.', ',') : '')
   const [currency, setCurrency] = useState(item?.currency || localStorage.getItem(LS_CURRENCY) || 'RUB')
   const [excluded, setExcluded] = useState(!!item?.excluded)
   const [block, setBlock] = useState(item?.block || editing.block)

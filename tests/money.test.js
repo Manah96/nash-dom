@@ -4,6 +4,7 @@ import {
   C, compareMonths, copyExpensesFromMonth, copySource, dueInfo, expenseTotals, markMonthCopy, monthInstrumental, monthPrepositional,
   monthRate, parseAmount, shiftMonth, ensureMonthRate, monthlyTotals,
 } from '../src/data'
+import { money } from '../src/data'
 import { scale } from '../src/pages/MonthsChart'
 import { clean, setToday } from './helpers'
 
@@ -15,6 +16,9 @@ describe('Итоги', () => {
   it('исключённое не считается, тенге переводятся по курсу месяца', () => {
     const items = [{ amount: 1000, done: true }, { amount: 5000, currency: 'KZT' }, { amount: 700, excluded: true }]
     expect(expenseTotals(items, 5)).toEqual({ total: 2000, done: 1000, byCurrency: { RUB: 1000, KZT: 5000 } })
+  })
+  it('вид суммы: копейки двумя цифрами, «₽» не отрывается от числа', () => {
+    expect([money(45250.5), money(1000), money(5, 'KZT')]).toEqual(['45\u00a0250,50\u00a0₽', '1\u00a0000\u00a0₽', '5\u00a0₸'])
   })
   it('сумма с пробелом и запятой', () => {
     expect(parseAmount('12 500,50')).toBe(12500.5)
