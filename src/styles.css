@@ -515,3 +515,25 @@ body.keyboard-open .content { padding-bottom: 24px; }
 .week-buy:active { background: var(--fill); }
 .week-day .week-note { margin: 0; padding: 10px 14px; font-size: 14px; border-top: 1px solid var(--line); }
 .week-all { background: var(--card); color: var(--accent); }
+
+/* ---------- график трат ---------- */
+.compare-btn + .compare-btn { margin-top: 6px; }
+.chart-blocks { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.chart-blocks .tab-chip { padding: 7px 12px; font-size: 14px; }
+.chart-lead { display: flex; flex-direction: column; gap: 2px; margin-bottom: 18px; }
+.chart-lead strong { font-size: 26px; }
+.chart { position: relative; height: 170px; }
+.chart-grid, .chart-bars { position: absolute; inset: 0; }
+.chart-grid span { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
+.chart-grid i { position: absolute; right: 0; bottom: 2px; font-size: 11px; font-style: normal; color: var(--muted); }
+.chart-bars { right: 54px; display: flex; }
+.chart-bars button { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.chart-bars button span { width: calc(100% - 6px); max-width: 24px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent) 45%, var(--card)); }
+.chart-bars button.on span { background: var(--accent); }
+.chart-months { display: flex; margin: 4px 54px 0 0; }
+.chart-months span { flex: 1; min-width: 0; text-align: center; font-size: 11px; color: var(--muted); }
+.chart-months span.on { color: var(--text); font-weight: 600; }
+.chart-months i { display: block; font-style: normal; font-weight: 400; font-size: 10px; color: var(--muted); }
+.chart-table { margin: 14px 0 10px; }
+.chart-row { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.entries > li:last-child .chart-row { border-bottom: 0; }

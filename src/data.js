@@ -457,6 +457,24 @@ export function compareMonths(all, rates, from, to, field) {
   return BLOCKS.map((b) => ({ key: b.key, title: b.title, before: sum(from, b.key, kFrom), now: sum(to, b.key, kTo) }))
 }
 
+/**
+ * Суммы по месяцам подряд, от старых к новым: [{ month, sum, empty }] — не больше count и не позже текущего месяца.
+ * block: null — все блоки. empty — в месяце нет ни одной позиции (для выбранного блока).
+ */
+export function monthlyTotals(all, rates, field, block = null, count = 12) {
+  const last = currentMonth()
+  const first = all.reduce((min, e) => (e.month < min ? e.month : min), last)
+  const known = new Set(BLOCKS.map((b) => b.key))
+  const out = []
+  for (let month = last; month >= first && out.length < count; month = shiftMonth(month, -1)) {
+    const items = all.filter((e) => e.month === month && (!block || (known.has(e.block) ? e.block : 'other') === block))
+    // курса ещё не было — берём ближайший более поздний
+    const k = (monthRate(rates, month) || rates.filter((r) => r.month > month && r.kztPerRub > 0).sort((a, b) => (a.month < b.month ? -1 : 1))[0])?.kztPerRub
+    out.unshift({ month, sum: expenseTotals(items, k)[field], empty: !items.length })
+  }
+  return out
+}
+
 export function copyExpensesFromMonth(from, to) {
   const src = notCopied(getCollection(C.expenses), from, to)
   batch(() => {

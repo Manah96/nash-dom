@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { getCollection, getRecord, put, update } from '../src/store'
 import {
   C, compareMonths, copyExpensesFromMonth, copySource, dueInfo, expenseTotals, markMonthCopy, monthInstrumental, monthPrepositional,
-  monthRate, parseAmount, shiftMonth, ensureMonthRate,
+  monthRate, parseAmount, shiftMonth, ensureMonthRate, monthlyTotals,
 } from '../src/data'
+import { scale } from '../src/pages/MonthsChart'
 import { clean, setToday } from './helpers'
 
 beforeEach(async () => { await clean(); setToday('2026-12-25T12:00:00') })
@@ -25,6 +26,29 @@ describe('Итоги', () => {
     add('Не оплачено', { amount: 999 })
     const row = compareMonths(all(), [], '2026-11', '2026-12', 'done').find((b) => b.key === 'required')
     expect(row).toMatchObject({ before: 100, now: 150 })
+  })
+})
+
+describe('График по месяцам', () => {
+  it('месяцы подряд, пропуски — нули, будущее не показывается', () => {
+    add('А', { month: '2026-10', done: true, amount: 100 })
+    add('Б', { done: true, amount: 300 }); add('В', { amount: 50 }); add('Г', { block: 'extra', done: true, amount: 7 })
+    add('Д', { month: '2027-01', done: true })
+    expect(monthlyTotals(all(), [], 'done').map((r) => [r.month, r.sum, r.empty]))
+      .toEqual([['2026-10', 100, false], ['2026-11', 0, true], ['2026-12', 307, false]])
+    expect(monthlyTotals(all(), [], 'total').at(-1).sum).toBe(357)
+    expect(monthlyTotals(all(), [], 'done', 'extra').at(-1).sum).toBe(7)
+  })
+  it('не больше года; тенге без своего курса — по ближайшему', () => {
+    add('Давно', { month: '2024-01' }); add('Тенге', { month: '2026-11', currency: 'KZT', amount: 500, done: true })
+    const rows = monthlyTotals(all(), [{ month: '2026-12', kztPerRub: 5 }], 'done')
+    expect(rows).toHaveLength(12)
+    expect(rows.at(-2).sum).toBe(100)
+  })
+  it('шкала из круглых чисел накрывает максимум', () => {
+    expect(scale(87000)).toEqual([0, 50000, 100000])
+    expect(scale(300)).toEqual([0, 100, 200, 300])
+    expect(scale(0)).toEqual([0, 1])
   })
 })
 

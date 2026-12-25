@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import { getCollection, put } from '../src/store'
-import { C, addListItem, createList, currentMonth } from '../src/data'
+import { C, addListItem, createList, currentMonth, monthLabel, shiftMonth } from '../src/data'
 import { addDish, today } from '../src/menu'
 import { clean } from './helpers'
 
@@ -59,6 +59,16 @@ describe('Страницы', () => {
     await tab('Траты')
     expect(text()).toContain('Квартплата')
     expect(text()).toContain('оплатить сегодня')
+  })
+  it('график трат: открывается и ведёт в выбранный месяц', async () => {
+    const past = shiftMonth(currentMonth(), -1)
+    for (const month of [past, currentMonth()]) put(C.expenses, { month, block: 'required', name: `Аренда ${month}`, amount: 5000, currency: 'RUB', done: true, order: 1 })
+    await open()
+    await tab('Траты')
+    await click('Траты по месяцам')
+    expect(document.querySelectorAll('.chart-bars button')).toHaveLength(2)
+    await act(async () => [...document.querySelectorAll('.chart-row')].find((b) => b.textContent.startsWith(monthLabel(past))).click())
+    expect(text()).toContain(`Аренда ${past}`)
   })
   it('меню: продукты дня уходят в покупки', async () => {
     const id = put(C.recipes, { title: 'Омлет', servings: 2, ingredients: ['Яйца - 4 шт.', 'Молоко - 100 мл'], steps: [{ text: 'Смешать' }] })

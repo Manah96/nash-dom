@@ -4,7 +4,8 @@ import {
   C, BLOCKS, CURRENCIES, money, parseAmount, currentMonth, shiftMonth, monthLabel, monthGenitive, monthInstrumental, monthPrepositional,
   copyExpensesFromMonth, copySource, markMonthCopy, previousMonth, compareMonths, dueInfo, expenseTotals, toRub, monthRate, ensureMonthRate, fetchCbrRate, setMonthRate, formatRate,
 } from '../data'
-import { Check, Field, Icon, Sheet, confirmAction } from '../components/ui'
+import MonthsChart from './MonthsChart'
+import { Check, Field, Icon, Sheet, confirmAction, scrollContentTop } from '../components/ui'
 
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1)
 const LS_MONTH = 'nd.month'
@@ -25,6 +26,7 @@ export default function Expenses() {
   const [editing, setEditing] = useState(null) // { block } для новой позиции или { item }
   const [editingRate, setEditingRate] = useState(false)
   const [comparing, setComparing] = useState(false)
+  const [charting, setCharting] = useState(false)
 
   const setMonth = (m) => {
     setMonthState(m)
@@ -57,6 +59,9 @@ export default function Expenses() {
   const left = plan.total - plan.done
 
   const copyFrom = useMemo(() => copySource(all, months, month), [all, months, month])
+
+  // график — когда есть что сравнивать: хотя бы один прошлый месяц
+  const hasHistory = useMemo(() => all.some((e) => e.month < currentMonth()), [all])
 
   const before = useMemo(() => (items.length ? previousMonth(all, month) : null), [all, items.length, month])
 
@@ -121,6 +126,7 @@ export default function Expenses() {
       ))}
 
       {before && <button className="btn wide compare-btn" onClick={() => setComparing(true)}>Сравнить с {monthInstrumental(before)}</button>}
+      {hasHistory && <button className="btn wide compare-btn" onClick={() => setCharting(true)}>Траты по месяцам</button>}
 
       <MonthNotes key={month} month={month} />
 
@@ -129,6 +135,8 @@ export default function Expenses() {
           nextOrder={Math.max(0, ...items.map((e) => e.order || 0)) + 1} />
       )}
       {comparing && before && <CompareSheet all={all} rates={rates} from={before} to={month} onClose={() => setComparing(false)} />}
+      {charting && <MonthsChart all={all} rates={rates} month={month} onClose={() => setCharting(false)}
+        onOpenMonth={(m) => { setMonth(m); setCharting(false); scrollContentTop() }} />}
       {editingRate && <RateSheet month={month} rate={rate} onClose={() => setEditingRate(false)} />}
     </div>
   )
