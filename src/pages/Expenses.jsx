@@ -49,10 +49,10 @@ export default function Expenses() {
   }, [ready, month, rate?.own, hasKzt])
 
   // сводка (в рублях)
-  const totals = expenseTotals(items, k)
-  const needed = totals.total
-  const spent = expenseTotals(items.filter((e) => e.block !== 'extra'), k).done
+  // «Доп. траты» в необходимую сумму не входят, но в потраченное — да
+  const plan = expenseTotals(items.filter((e) => e.block !== 'extra'), k)
   const extraSpent = expenseTotals(byBlock.extra, k).done
+  const left = plan.total - plan.done
 
   const copyFrom = useMemo(() => copySource(all, months, month), [all, months, month])
 
@@ -71,21 +71,22 @@ export default function Expenses() {
       <section className="card summary">
         <div className="summary-row">
           <span>Необходимая сумма</span>
-          <strong>{money(needed)}</strong>
+          <strong>{money(plan.total)}</strong>
         </div>
-        {totals.byCurrency.KZT > 0 && (
+        {plan.byCurrency.KZT > 0 && (
           <div className="summary-split">
-            из них {money(totals.byCurrency.RUB)} + {money(totals.byCurrency.KZT, 'KZT')}
+            из них {money(plan.byCurrency.RUB)} + {money(plan.byCurrency.KZT, 'KZT')}
           </div>
         )}
         <div className="summary-row">
           <span>Потрачено</span>
-          <strong>{money(spent)}</strong>
+          <strong>{money(plan.done + extraSpent)}</strong>
         </div>
-        <div className="progress"><span style={{ width: `${needed ? Math.min(100, (spent / needed) * 100) : 0}%` }} /></div>
-        <div className="summary-row extra">
-          <span>Доп. траты</span>
-          <strong>{money(extraSpent)}</strong>
+        {extraSpent > 0 && <div className="summary-split extra">из них доп. траты: {money(extraSpent)}</div>}
+        <div className="progress"><span style={{ width: `${plan.total ? Math.min(100, (plan.done / plan.total) * 100) : 0}%` }} /></div>
+        <div className="summary-row left">
+          <span>Осталось заплатить</span>
+          <strong>{money(left)}</strong>
         </div>
         <button className={`rate-row ${hasKzt && !k ? 'warn' : ''}`} onClick={() => setEditingRate(true)}>
           <span>

@@ -251,8 +251,8 @@ select.input { appearance: none; -webkit-appearance: none; }
 .summary { padding: 16px; margin-bottom: 14px; }
 .summary-row { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 0; font-size: 17px; }
 .summary-row strong { font-size: 22px; font-variant-numeric: tabular-nums; }
-.summary-row.extra { color: var(--red); margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
-.summary-row.extra strong { font-size: 19px; }
+.summary-row.left { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.summary-split.extra { color: var(--red); }
 .summary-split { font-size: 13px; color: var(--muted); text-align: right; margin: -2px 0 4px; font-variant-numeric: tabular-nums; }
 .rate-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 10px; padding-top: 10px;
   border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); text-align: left; }
@@ -445,3 +445,10 @@ body.keyboard-open .content { padding-bottom: 24px; }
 .restore-hint { margin: 6px 4px 0; }
 .addbar-note { padding: 0 16px 10px; }
 .row-actions.no-top { margin-top: 0; }
+
+/* ---------- копии в облаке ---------- */
+.backup-title { font-size: 15px; font-weight: 600; margin: 18px 0 4px; }
+.backup-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.backup-list li + li { border-top: 1px solid var(--line); }
+.backup-list button { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 44px; text-align: left; }
+.backup-list button span:last-child { color: var(--accent); }

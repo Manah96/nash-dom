@@ -7,6 +7,7 @@ const BACK_TO_SHOP_MIN = 10 // через сколько минут в фоне 
 import { Icon, scrollContentTop } from './components/ui'
 import { refreshSubscription } from './push'
 import { runPhotoQueue } from './photos'
+import { autoBackup } from './backups'
 import Shopping from './pages/Shopping'
 import Expenses from './pages/Expenses'
 import Recipes from './pages/Recipes'
@@ -48,6 +49,8 @@ export default function App() {
   // фото рецептов, которые ещё не перенесены в своё хранилище (в т. ч. если сохранение прервали)
   useEffect(() => { if (status.state === 'synced') runPhotoQueue() }, [status.state])
   useEffect(() => { if (status.state === 'synced' || status.state === 'local') tidyUp() }, [status.state])
+  // раз в неделю — копия данных в облако (только когда всё синхронизировано)
+  useEffect(() => { if (status.state === 'synced') autoBackup() }, [status.state])
   // разово перекрасить серые продукты по словарю — после того как подтянулись данные из облака
   useEffect(() => {
     if ((status.state === 'synced' || status.state === 'local') && !localStorage.getItem(RECOLOR_FLAG)) {

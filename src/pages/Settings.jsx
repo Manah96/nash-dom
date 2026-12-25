@@ -1,9 +1,10 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { cloudEnabled, exportData, readBackup, restoreRecords, signIn, signOut, signUp, syncNow, useStatus } from '../store'
 import { SUPABASE_URL } from '../config'
 import { Sheet } from '../components/ui'
 import NotificationSettings from './NotificationSettings'
-import StorageSettings from './StorageSettings'
+import StorageSettings, { formatBytes } from './StorageSettings'
+import { ensureBackup, readCloudBackup, MAX_TOTAL } from '../backups'
 
 // Ссылка на панель проекта Supabase (там кнопка Restore project, если база уснула)
 const DASHBOARD_URL = cloudEnabled
@@ -37,26 +38,26 @@ export default function Settings() {
   }
 
   // Файл только читаем и сравниваем; данные меняются после выбора в окне RestoreSheet
-  const openBackup = async (file) => {
-    setMsg('Читаю файл…')
+  const openBackup = async (read) => {
+    setMsg('Читаю копию…')
     try {
-      const text = await file.text()
+      const text = await read()
       // сначала получаем свежие данные из облака, чтобы сравнивать с ними (без связи — не ждём долго)
       await Promise.race([syncNow(), new Promise((r) => setTimeout(r, 8000))])
       const b = readBackup(text)
       if (b.missing.length + b.deleted.length + b.changed.length) {
         setBackup(b)
         setMsg('')
-      } else setMsg(b.same ? 'Всё, что есть в файле, уже есть в приложении.' : 'В файле нет данных.')
+      } else setMsg(b.same ? 'Всё, что есть в копии, уже есть в приложении.' : 'В копии нет данных.')
     } catch (e) {
-      setMsg(`Не удалось загрузить файл: ${e.message}`)
+      setMsg(`Не удалось загрузить копию: ${e.message}`)
     }
   }
 
   const restore = (rows) => {
     restoreRecords(rows)
     setBackup(null)
-    setMsg(`Загружено из файла записей: ${rows.length}`)
+    setMsg(`Возвращено записей: ${rows.length}`)
   }
 
   return (
@@ -108,12 +109,42 @@ export default function Settings() {
           <button className="btn" onClick={doExport}>Сохранить в файл</button>
           <button className="btn" onClick={() => fileRef.current?.click()}>Загрузить из файла</button>
           <input ref={fileRef} type="file" accept="application/json,.json" hidden
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) openBackup(f); e.target.value = '' }} />
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) openBackup(() => f.text()); e.target.value = '' }} />
         </div>
-        {msg && <p className="hint">{msg}</p>}
+        {cloudEnabled && status.user && <CloudBackups onOpen={(name) => openBackup(() => readCloudBackup(name))} />}
+        {msg && <p className="hint" role="status">{msg}</p>}
       </section>
       {backup && <RestoreSheet backup={backup} onRestore={restore} onClose={closeBackup} />}
     </div>
+  )
+}
+
+const backupDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
+
+/** Еженедельные копии в облаке: нажатие открывает то же окно, что и загрузка из файла. */
+function CloudBackups({ onOpen }) {
+  const [list, setList] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    ensureBackup().then(setList, (e) => setError(e.message))
+  }, [])
+  return (
+    <>
+      <h3 className="backup-title">Копии в облаке</h3>
+      {error ? <p className="hint">{error}</p> : !list ? <p className="hint">Проверяю…</p> : (
+        <>
+          <p className="hint">
+            Сохраняются сами раз в неделю, без фото. Старые удаляются.
+            Сейчас занимают {formatBytes(list.reduce((n, b) => n + b.size, 0))}, больше {formatBytes(MAX_TOTAL)} не займут.
+          </p>
+          <ul className="backup-list">
+            {list.map((b) => (
+              <li key={b.name}><button onClick={() => onOpen(b.name)}><span>{backupDate.format(b.createdAt)}</span><span>Посмотреть</span></button></li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
   )
 }
 
@@ -124,12 +155,12 @@ function RestoreSheet({ backup, onRestore, onClose }) {
     ? new Date(exportedAt).toLocaleString('ru-RU', { dateStyle: 'long', timeStyle: 'short' })
     : null
   return (
-    <Sheet title="Загрузить из файла" onClose={onClose}>
+    <Sheet title="Вернуть из копии" onClose={onClose}>
       {date && <p className="hint">Копия сохранена {date}</p>}
       <div className="card restore-counts">
         <p><span>Нет в приложении</span><b>{missing.length}</b></p>
         <p><span>Удалено в приложении</span><b>{deleted.length}</b></p>
-        <p><span>Отличается от файла</span><b>{changed.length}</b></p>
+        <p><span>Отличается от копии</span><b>{changed.length}</b></p>
         <p><span>Совпадает</span><b>{same}</b></p>
       </div>
       {absent.length > 0 && (

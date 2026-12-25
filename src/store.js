@@ -272,9 +272,9 @@ export function seed(collection, id, data) {
 
 // ---------- экспорт / импорт ----------
 
-export function exportData() {
+export function exportData(indent = 2) {
   const items = [...records.values()].filter((r) => !r.deleted).map(({ id, collection, data }) => ({ id, collection, data }))
-  return JSON.stringify({ app: 'nash-dom', version: 1, exportedAt: new Date().toISOString(), records: items }, null, 2)
+  return JSON.stringify({ app: 'nash-dom', version: 1, exportedAt: new Date().toISOString(), records: items }, null, indent)
 }
 
 // Одинаковы ли данные; порядок полей не важен (облако хранит их в своём порядке)
