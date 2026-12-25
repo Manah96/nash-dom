@@ -10,7 +10,7 @@ export const C = {
   staples: 'staples', // «всегда дома» — что должно быть дома всегда: { name, groupId, order }
   recipes: 'recipes', // { title, url, source, image, servings, time, description, ingredients: [строки], steps: [{ text, image }], notes, favorite, createdAt }
   lists: 'lists', // { name, order, sort: 'added' | 'group' }
-  listItems: 'listItems', // { listId, parentId, name, groupId, note, done, order }
+  listItems: 'listItems', // { listId, parentId, name, groupId, note, done, order, cnt }; cnt = 1 — эта покупка уже засчитана в «Часто покупаю», 0 — ещё нет
   expenses: 'expenses', // { month: 'YYYY-MM', block, name, amount, currency: 'RUB' | 'KZT', done, excluded, order }
   monthNotes: 'monthNotes', // заметки к месяцу в «Тратах», id note-YYYY-MM: { month, text }
   months: 'months', // служебное про месяц в «Тратах», id month-YYYY-MM: { month, copy: 'done' | 'skip' }
@@ -78,6 +78,17 @@ export function monthLabel(month) {
   const [y, m] = month.split('-').map(Number)
   return `${MONTHS[m - 1]} ${y}`
 }
+/** «ноябрём 2026» — для «Сравнить с …» */
+export function monthInstrumental(month) {
+  const [y, m] = month.split('-').map(Number)
+  const stem = MONTHS_GEN[m - 1].slice(0, -1)
+  return `${stem}${m === 3 || m === 8 ? 'ом' : m === 1 || m === 2 || m >= 9 ? 'ём' : 'ем'} ${y}`
+}
+/** «ноябре 2026» — для «чем в …» */
+export function monthPrepositional(month) {
+  const [y, m] = month.split('-').map(Number)
+  return `${MONTHS_GEN[m - 1].slice(0, -1)}е ${y}`
+}
 export function monthGenitive(month) {
   const [y, m] = month.split('-').map(Number)
   return `${MONTHS_GEN[m - 1]} ${y}`
@@ -100,20 +111,39 @@ export function findProduct(name) {
   return getCollection(C.products).find((p) => norm(p.name) === n) || null
 }
 
-/** Учесть покупку товара в каталоге (для карусели «Часто покупаю»). */
-export function touchProduct(name, groupId, explicitGroup) {
+/** Запомнить товар в каталоге (подсказки, группа). Покупкой это ещё не считается. */
+function rememberProduct(name, groupId, explicitGroup) {
   const p = findProduct(name)
-  if (p) {
-    update(p.id, { uses: (p.uses || 0) + 1, ...(explicitGroup && groupId ? { groupId } : {}) })
-  } else {
-    put(C.products, { name: name.trim(), groupId: groupId || 'g-other', uses: 1, pinned: false })
-  }
+  if (!p) put(C.products, { name: name.trim(), groupId: groupId || 'g-other', uses: 0, pinned: false })
+  else if (explicitGroup && groupId && p.groupId !== groupId) update(p.id, { groupId })
 }
 
-/** Отменить подсчёт покупки (продукт убрали из списка сразу после добавления). */
-export function untouchProduct(name) {
+function addUses(name, groupId, delta) {
   const p = findProduct(name)
-  if (p && (p.uses || 0) > 0) update(p.id, { uses: p.uses - 1 })
+  if (p) update(p.id, { uses: Math.max(0, (p.uses || 0) + delta) })
+  else if (delta > 0) put(C.products, { name: name.trim(), groupId: groupId || 'g-other', uses: delta, pinned: false })
+}
+
+/** Снять покупку, засчитанную по старому правилу — ещё при добавлении в список. */
+export const untouchProduct = (name) => addUses(name, null, -1)
+
+/**
+ * Засчитать покупку при отметке и снять при её отмене. Возвращает новое значение cnt.
+ * У записей без cnt (добавлены раньше) покупка была засчитана ещё при добавлении.
+ * seen — что уже засчитали за это нажатие: морковь из двух рецептов — одна покупка.
+ */
+function countPurchase(item, done, seen) {
+  if (!done) {
+    if (item.cnt !== 0) addUses(item.name, item.groupId, -1)
+    return 0
+  }
+  const n = norm(item.name)
+  const first = !seen.has(n)
+  seen.add(n)
+  if (item.cnt === undefined) return 1
+  if (!first) return 0
+  addUses(item.name, item.groupId, 1)
+  return 1
 }
 
 /** Группа по словарю, если такая группа существует (её могли удалить). */
@@ -224,8 +254,8 @@ export function addListItem({ listId, parentId = null, name, groupId, explicitGr
   let id
   batch(() => {
     const gid = resolveGroup(clean, groupId)
-    id = put(C.listItems, { listId, parentId, name: clean, groupId: gid, note: '', done: false, order: Date.now() })
-    touchProduct(clean, gid, explicitGroup)
+    id = put(C.listItems, { listId, parentId, name: clean, groupId: gid, note: '', done: false, cnt: 0, order: Date.now() })
+    rememberProduct(clean, gid, explicitGroup)
     if (parentId) refreshParentDone(parentId)
   })
   return id
@@ -264,16 +294,52 @@ function descendants(allItems, id) {
 }
 
 /** Отметить/снять отметку; для группы — вместе со всеми подпунктами. */
-export function setItemDone(id, done) {
+export function setItemDone(id, done, seen = new Set()) {
   const all = getCollection(C.listItems)
   const item = all.find((i) => i.id === id)
   if (!item) return
-  // купленное больше не нужно держать в «Не забыть»
-  const patch = (it) => (done && it.remind ? { done, remind: false } : { done })
+  const groups = new Set(all.map((i) => i.parentId).filter(Boolean)) // у кого есть подпункты — не продукт
+  const apply = (it) => {
+    const patch = { done }
+    if (done && it.remind) patch.remind = false // купленное больше не нужно держать в «Не забыть»
+    if (it.done !== done && !groups.has(it.id)) patch.cnt = countPurchase(it, done, seen)
+    update(it.id, patch)
+  }
   batch(() => {
-    update(id, patch(item))
-    for (const d of descendants(all, id)) if (d.done !== done || (done && d.remind)) update(d.id, patch(d))
+    apply(item)
+    for (const d of descendants(all, id)) if (d.done !== done || (done && d.remind)) apply(d)
     if (item.parentId) refreshParentDone(item.parentId)
+  })
+}
+
+/** Отметить одно и то же сразу в нескольких блюдах. */
+export function setItemsDone(ids, done) {
+  const seen = new Set()
+  batch(() => ids.forEach((id) => setItemDone(id, done, seen)))
+}
+
+/**
+ * Все продукты списка без деления на блюда: одинаковые — одной строкой.
+ * [{ key, name, groupId, order, done, remind, items: [{ item, dish }] }]; если часть уже куплена, показываем остальное.
+ */
+export function flatProducts(items) {
+  const byId = new Map(items.map((i) => [i.id, i]))
+  const groups = new Set(items.map((i) => i.parentId).filter(Boolean))
+  const rows = new Map()
+  for (const item of items) {
+    if (groups.has(item.id)) continue
+    const key = norm(item.name)
+    if (!rows.has(key)) rows.set(key, [])
+    rows.get(key).push({ item, dish: byId.get(item.parentId)?.name || '' })
+  }
+  return [...rows].map(([key, all]) => {
+    const left = all.filter((x) => !x.item.done)
+    const shown = left.length ? left : all
+    const first = shown[0].item
+    return {
+      key, name: first.name, groupId: first.groupId, order: first.order, done: !left.length,
+      remind: shown.some((x) => x.item.remind), items: shown,
+    }
   })
 }
 
@@ -314,7 +380,7 @@ export function deleteDoneItems(listId) {
 
 export function uncheckAll(listId) {
   batch(() => {
-    for (const i of getCollection(C.listItems)) if (i.listId === listId && i.done) update(i.id, { done: false })
+    for (const i of getCollection(C.listItems)) if (i.listId === listId && i.done) update(i.id, { done: false, cnt: 0 })
   })
 }
 
@@ -356,6 +422,21 @@ export function copySource(all, months, month) {
 
 export function markMonthCopy(month, copy) {
   put(C.months, { month, copy }, monthId(month))
+}
+
+/** Последний месяц с позициями до указанного. */
+export function previousMonth(all, month) {
+  return all.reduce((best, e) => (e.month < month && e.month > best ? e.month : best), '') || null
+}
+
+/** Суммы двух месяцев по блокам: [{ key, title, before, now }]; field — 'done' (потрачено) или 'total' (запланировано). */
+export function compareMonths(all, rates, from, to, field) {
+  const kTo = monthRate(rates, to)?.kztPerRub
+  const kFrom = monthRate(rates, from)?.kztPerRub || kTo
+  const known = new Set(BLOCKS.map((b) => b.key))
+  const sum = (month, block, k) => expenseTotals(
+    all.filter((e) => e.month === month && (known.has(e.block) ? e.block : 'other') === block), k)[field]
+  return BLOCKS.map((b) => ({ key: b.key, title: b.title, before: sum(from, b.key, kFrom), now: sum(to, b.key, kTo) }))
 }
 
 export function copyExpensesFromMonth(from, to) {

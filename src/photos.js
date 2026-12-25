@@ -3,7 +3,7 @@
 // до 1280 px → хранилище «recipe-photos», папка = id рецепта. Ссылки в рецепте заменяются на свои.
 // Очередь доделывает работу, если приложение закрыли посреди сохранения.
 import { useSyncExternalStore } from 'react'
-import { cloudEnabled, getCollection, getRecord, supabase, update } from './store'
+import { canUndo, cloudEnabled, getCollection, getRecord, supabase, update } from './store'
 import { C } from './data'
 import { RECIPE_FUNCTION, SUPABASE_URL } from './config'
 
@@ -101,7 +101,7 @@ async function savePhotos(recipeId) {
   }
   const cur = getRecord(recipeId)
   if (!cur) { // рецепт удалили, пока сохранялись фото
-    deleteRecipePhotos(recipeId)
+    if (!canUndo(recipeId)) deleteRecipePhotos(recipeId) // иначе фото уберёт deleteRecipe, если удаление не отменят
     return
   }
   // сайт трижды не отдал фото — оставляем ссылки на сайт и больше не пытаемся
@@ -189,5 +189,5 @@ export async function loadUsage() {
 /** Удалить папки с фото, для которых рецепта уже нет. */
 export async function deleteOrphanPhotos(byRecipe) {
   const ids = new Set(getCollection(C.recipes).map((r) => r.id))
-  for (const folder of Object.keys(byRecipe || {})) if (!ids.has(folder)) await deleteRecipePhotos(folder)
+  for (const folder of Object.keys(byRecipe || {})) if (!ids.has(folder) && !canUndo(folder)) await deleteRecipePhotos(folder)
 }

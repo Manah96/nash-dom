@@ -4,7 +4,7 @@ import { recolorUnknown, seedDefaults, tidyUp } from './data'
 
 const RECOLOR_FLAG = 'nd.recolor.v1'
 const BACK_TO_SHOP_MIN = 10 // через сколько минут в фоне приложение вернётся на «Покупки»
-import { Icon, scrollContentTop } from './components/ui'
+import { Icon, UndoBar, scrollContentTop } from './components/ui'
 import { refreshSubscription } from './push'
 import { runPhotoQueue } from './photos'
 import { autoBackup } from './backups'
@@ -76,6 +76,7 @@ export default function App() {
           <button className="btn" onClick={retrySave}>Повторить</button>
         </div>
       )}
+      <UndoBar />
       <nav className="tabbar">
         {TABS.map((t) => (
           <button key={t.key} className={tab === t.key ? 'on' : ''} onClick={() => { setTab(t.key); scrollContentTop() }}>

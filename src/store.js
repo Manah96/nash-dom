@@ -206,6 +206,7 @@ function nextStamp(id) {
 }
 
 function write(id, collection, data, deleted = false, updatedAt = nextStamp(id)) {
+  if (recording && !recording.has(id)) recording.set(id, records.get(id) || null)
   records.set(id, { id, collection, data, updated_at: updatedAt, deleted })
   pending.add(id)
   dirty.add(id)
@@ -269,6 +270,57 @@ export function seed(collection, id, data) {
   if (records.has(id)) return
   write(id, collection, data, false, 1)
 }
+
+// ---------- отмена удаления ----------
+
+export const UNDO_MS = 7000
+let recording = null // пока выполняется undoable: id → какой была запись до изменения
+let undo = null // { text, before, after, timer, onExpire }
+
+/** Выполнить удаление так, чтобы его можно было отменить. onExpire — когда отменить уже нельзя. */
+export function undoable(text, fn, onExpire) {
+  dropUndo()
+  const before = new Map()
+  recording = before
+  try {
+    batch(fn)
+  } finally {
+    recording = null
+  }
+  if (!before.size) return
+  const after = new Map([...before.keys()].map((id) => [id, records.get(id).updated_at]))
+  undo = { text, before, after, onExpire, timer: setTimeout(dropUndo, UNDO_MS) }
+  listeners.forEach((l) => l())
+}
+
+function dropUndo() {
+  if (!undo) return
+  const { timer, onExpire } = undo
+  clearTimeout(timer)
+  undo = null
+  listeners.forEach((l) => l())
+  onExpire?.()
+}
+
+export function undoLast() {
+  if (!undo) return
+  const { before, after, timer } = undo
+  clearTimeout(timer)
+  undo = null
+  batch(() => {
+    for (const [id, old] of before) {
+      if (records.get(id)?.updated_at !== after.get(id)) continue // за это время запись изменил второй телефон
+      if (old) write(id, old.collection, old.data, old.deleted)
+      else remove(id)
+    }
+  })
+  listeners.forEach((l) => l())
+}
+
+/** Запись только что удалили, и её ещё можно вернуть. */
+export const canUndo = (id) => Boolean(undo?.before.has(id))
+
+export const useUndo = () => useSyncExternalStore(subscribe, () => undo)
 
 // ---------- экспорт / импорт ----------
 

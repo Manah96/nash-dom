@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useCollection, useStatus } from '../store'
+import { UNDO_MS, useCollection, useStatus } from '../store'
 import { C } from '../data'
 import { Icon, Sheet, confirmAction } from '../components/ui'
 import { LIMITS, deleteOrphanPhotos, loadUsage, usePhotoQueue } from '../photos'
@@ -55,7 +55,7 @@ export default function StorageSettings({ demo = false }) {
       </section>
       {cleanup && usage && (
         <CleanupSheet recipes={recipes} usage={usage} canCleanOrphans={demo || status.state === 'synced'}
-          onClose={() => setCleanup(false)} onChanged={() => setTimeout(load, 800)} />
+          onClose={() => setCleanup(false)} onChanged={() => setTimeout(load, UNDO_MS + 1500)} />
       )}
     </>
   )
@@ -97,23 +97,23 @@ const plural = (n, one, few, many) => {
 
 function CleanupSheet({ recipes, usage, canCleanOrphans, onClose, onChanged }) {
   const [sort, setSort] = useState('size')
-  const [gone, setGone] = useState(() => new Set()) // удалённые за этот раз — сразу убираем из списка
+  const [gone, setGone] = useState(() => new Set()) // удалённые за этот раз: их фото исчезнут сами, «лишними» не считаем
   const [orphansDone, setOrphansDone] = useState(false)
 
   const rows = useMemo(() => {
-    const list = recipes.filter((r) => !gone.has(r.id)).map((r) => {
+    const list = recipes.map((r) => {
       const photos = usage.by_recipe?.[r.id] || 0
       return { r, photos, size: photos + textBytes(r), opened: r.openedAt || 0 }
     })
     return list.sort(sort === 'size' ? (a, b) => b.size - a.size : (a, b) => a.opened - b.opened || b.size - a.size)
-  }, [recipes, usage, sort, gone])
+  }, [recipes, usage, sort])
 
-  const ids = new Set(recipes.map((r) => r.id))
+  const ids = new Set([...recipes.map((r) => r.id), ...gone])
   const orphanBytes = Object.entries(usage.by_recipe || {}).filter(([id]) => !ids.has(id)).reduce((s, [, n]) => s + n, 0)
 
   const del = (row) => {
-    if (!confirmAction(`Удалить рецепт «${row.r.title}» вместе с фото? Вернуть его можно будет, только сохранив заново.`)) return
-    deleteRecipe(row.r.id)
+    if (!confirmAction(`Удалить рецепт «${row.r.title}» вместе с фото?`)) return
+    deleteRecipe(row.r.id, row.r.title)
     setGone((s) => new Set(s).add(row.r.id))
     onChanged()
   }

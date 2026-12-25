@@ -1,42 +1,11 @@
 // Рецепты: загрузка по ссылке, пересчёт порций, перенос ингредиентов в покупки.
-import { cloudEnabled, getCollection, put, update, removeFully, supabase, batch } from './store'
+import { cloudEnabled, getCollection, put, update, removeFully, supabase, batch, undoable } from './store'
 import { C, addListItem, createList } from './data'
 import { RECIPE_FUNCTION } from './config'
 import { deleteRecipePhotos, deviceId, runPhotoQueue } from './photos'
 
 /** Строка-подзаголовок вроде «Для подачи (по желанию):». */
 export const isSection = (line) => /:\s*$/.test(line)
-
-/** «Сыр твёрдый (или пармезан) - 100 г» → { name: 'Сыр твёрдый', full: 'Сыр твёрдый (или пармезан)', qty: '100 г' } */
-export function splitIngredient(line) {
-  const m = /^(.*?)\s+[-–—]\s+(.*)$/.exec(line)
-  const full = (m ? m[1] : line).trim()
-  const qty = m ? m[2].trim() : ''
-  let name = full.replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim() || full
-  name = name.charAt(0).toUpperCase() + name.slice(1)
-  return { name, full: full.charAt(0).toUpperCase() + full.slice(1), qty }
-}
-
-const numFmt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
-
-function formatNum(n) {
-  if (n >= 50) return numFmt.format(Math.round(n / 5) * 5)
-  if (n >= 10) return numFmt.format(Math.round(n))
-  if (n >= 1) return numFmt.format(Math.round(n * 10) / 10)
-  // мелкие доли — понятнее дробью
-  const fracs = [[0.25, '1/4'], [0.33, '1/3'], [0.5, '1/2'], [0.67, '2/3'], [0.75, '3/4']]
-  const near = fracs.find(([v]) => Math.abs(n - v) < 0.04)
-  return near ? near[1] : numFmt.format(Math.round(n * 10) / 10 || 0.1)
-}
-
-/** Умножить все числа в количестве: «180 г (1 шт.)» × 2 → «360 г (2 шт.)». */
-export function scaleQty(qty, factor) {
-  if (!qty || factor === 1) return qty
-  return qty.replace(/(\d+)\s*\/\s*(\d+)|\d+(?:[.,]\d+)?/g, (m, a, b) => {
-    const n = a ? Number(a) / Number(b) : Number(m.replace(',', '.'))
-    return Number.isFinite(n) ? formatNum(n * factor) : m
-  })
-}
 
 /** Загрузить рецепт по ссылке через серверную функцию. */
 export async function fetchRecipe(url) {
@@ -133,9 +102,11 @@ export function findSavedByUrl(url) {
   return url ? getCollection(C.recipes).find((r) => r.url === url) : null
 }
 
-export function deleteRecipe(id) {
-  removeFully(id)
-  deleteRecipePhotos(id).catch(() => { /* лишние фото можно убрать в настройках */ })
+/** Фото удаляются, только когда отменить удаление уже нельзя. */
+export function deleteRecipe(id, title) {
+  undoable(`Рецепт «${title}» удалён`, () => removeFully(id), () => {
+    deleteRecipePhotos(id).catch(() => { /* лишние фото можно убрать в настройках */ })
+  })
 }
 
 export function saveRecipe(recipe) {

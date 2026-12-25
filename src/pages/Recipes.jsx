@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCollection, update, put, cloudEnabled } from '../store'
 import { C, norm } from '../data'
+import { splitIngredient, scaleQty } from '../quantity'
 import { Field, Icon, Sheet, confirmAction, scrollContentTop, useSwipeBack } from '../components/ui'
 import {
-  isSection, splitIngredient, scaleQty, fetchRecipe, saveRecipe, currentShoppingList, peekShoppingList, addRecipeToList,
+  isSection, fetchRecipe, saveRecipe, currentShoppingList, peekShoppingList, addRecipeToList,
   SOURCES, SOURCE_NAMES, browseCatalog, searchCatalog, deleteRecipe,
 } from '../recipes'
 import { deviceId, isStoredPhoto, runPhotoQueue, usePhotoQueue } from '../photos'
@@ -577,7 +578,7 @@ function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
             <button onClick={() => { setMenu(false); onEdit() }}>Изменить рецепт</button>
             {recipe.url && <a className="menu-link" href={recipe.url} target="_blank" rel="noreferrer" onClick={() => setMenu(false)}>Открыть на сайте ↗</a>}
             <button className="danger" onClick={() => {
-              if (confirmAction(`Удалить рецепт «${recipe.title}»?`)) { setMenu(false); deleteRecipe(recipe.id); onBack() }
+              if (confirmAction(`Удалить рецепт «${recipe.title}»?`)) { setMenu(false); deleteRecipe(recipe.id, recipe.title); onBack() }
             }}>Удалить рецепт</button>
           </div>
         </Sheet>

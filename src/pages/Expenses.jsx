@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useCollection, useStatus, put, update, remove, getRecord } from '../store'
+import { useCollection, useStatus, put, update, remove, getRecord, undoable } from '../store'
 import {
-  C, BLOCKS, CURRENCIES, money, parseAmount, currentMonth, shiftMonth, monthLabel, monthGenitive,
-  copyExpensesFromMonth, copySource, markMonthCopy, expenseTotals, toRub, monthRate, ensureMonthRate, fetchCbrRate, setMonthRate, formatRate,
+  C, BLOCKS, CURRENCIES, money, parseAmount, currentMonth, shiftMonth, monthLabel, monthGenitive, monthInstrumental, monthPrepositional,
+  copyExpensesFromMonth, copySource, markMonthCopy, previousMonth, compareMonths, expenseTotals, toRub, monthRate, ensureMonthRate, fetchCbrRate, setMonthRate, formatRate,
 } from '../data'
 import { Check, Field, Icon, Sheet, confirmAction } from '../components/ui'
 
@@ -23,6 +23,7 @@ export default function Expenses() {
   const [month, setMonthState] = useState(rememberedMonth)
   const [editing, setEditing] = useState(null) // { block } для новой позиции или { item }
   const [editingRate, setEditingRate] = useState(false)
+  const [comparing, setComparing] = useState(false)
 
   const setMonth = (m) => {
     setMonthState(m)
@@ -55,6 +56,8 @@ export default function Expenses() {
   const left = plan.total - plan.done
 
   const copyFrom = useMemo(() => copySource(all, months, month), [all, months, month])
+
+  const before = useMemo(() => (items.length ? previousMonth(all, month) : null), [all, items.length, month])
 
   return (
     <div className="page">
@@ -116,15 +119,57 @@ export default function Expenses() {
           onAdd={() => setEditing({ block: b.key })} onEdit={(item) => setEditing({ item })} />
       ))}
 
+      {before && <button className="btn wide compare-btn" onClick={() => setComparing(true)}>Сравнить с {monthInstrumental(before)}</button>}
+
       <MonthNotes key={month} month={month} />
 
       {editing && (
         <ExpenseSheet month={month} editing={editing} kztPerRub={k} onClose={() => setEditing(null)}
           nextOrder={Math.max(0, ...items.map((e) => e.order || 0)) + 1} />
       )}
+      {comparing && before && <CompareSheet all={all} rates={rates} from={before} to={month} onClose={() => setComparing(false)} />}
       {editingRate && <RateSheet month={month} rate={rate} onClose={() => setEditingRate(false)} />}
     </div>
   )
+}
+
+/** Сравнение с прошлым месяцем: по блокам и в целом. */
+function CompareSheet({ all, rates, from, to, onClose }) {
+  const [field, setField] = useState('done')
+  const rows = compareMonths(all, rates, from, to, field)
+  const total = rows.reduce((t, r) => ({ before: t.before + r.before, now: t.now + r.now }), { before: 0, now: 0 })
+  const short = (m) => monthLabel(m).split(' ')[0]
+  const diff = Math.round(total.now - total.before)
+  return (
+    <Sheet title="Сравнение месяцев" onClose={onClose}>
+      <div className="segmented">
+        <button className={field === 'done' ? 'on' : ''} onClick={() => setField('done')}>Потрачено</button>
+        <button className={field === 'total' ? 'on' : ''} onClick={() => setField('total')}>Запланировано</button>
+      </div>
+      <p className="compare-lead">
+        {diff === 0 ? 'Столько же, сколько в прошлый раз' : <>На <b>{money(Math.abs(diff))}</b> {diff > 0 ? 'больше' : 'меньше'}, чем в {monthPrepositional(from)}</>}
+        {diff !== 0 && total.before > 0 && ` (${Math.round((Math.abs(diff) / total.before) * 100)}%)`}
+      </p>
+      <div className="card compare">
+        <div className="compare-row head"><span /><span>{short(from)}</span><span>{short(to)}</span></div>
+        {[...rows, { key: 'sum', title: 'Всего', ...total }].map((r) => (
+          <div key={r.key} className={`compare-row ${r.key === 'sum' ? 'sum' : ''}`}>
+            <span>{r.title}</span><span>{money(Math.round(r.before))}</span>
+            <span>{money(Math.round(r.now))}<Diff value={Math.round(r.now - r.before)} /></span>
+          </div>
+        ))}
+      </div>
+      <p className="hint">
+        {field === 'done' && to === currentMonth() && 'Месяц ещё идёт: здесь только то, что уже отмечено. '}
+        Исключённые позиции не считаются. Тенге — по курсу своего месяца.
+      </p>
+    </Sheet>
+  )
+}
+
+function Diff({ value }) {
+  if (!value) return null
+  return <span className={`diff ${value > 0 ? 'more' : 'less'}`}>{value > 0 ? '+' : '−'}{money(Math.abs(value))}</span>
 }
 
 /** Заметки к месяцу: свободный текст, сохраняется сам (через секунду после ввода и при выходе из поля). */
@@ -263,7 +308,7 @@ function ExpenseSheet({ month, editing, kztPerRub, onClose, nextOrder }) {
         <div className="row-actions">
           {item && (
             <button type="button" className="btn danger" onClick={() => {
-              if (confirmAction(`Удалить «${item.name}»?`)) { remove(item.id); onClose() }
+              if (confirmAction(`Удалить «${item.name}»?`)) { undoable(`«${item.name}» удалено`, () => remove(item.id)); onClose() }
             }}><Icon name="trash" size={18} /></button>
           )}
           <button type="button" className="btn" onClick={onClose}>Отмена</button>

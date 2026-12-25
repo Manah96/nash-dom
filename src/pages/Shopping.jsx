@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useCollection, put, update, remove, getCollection } from '../store'
+import { useCollection, put, update, remove, getCollection, undoable } from '../store'
 import {
-  C, PALETTE, NO_GROUP_COLOR, norm, groupColor, createList, addListItem, addTypedItem, mergeDuplicates, setItemDone, deleteListItem,
+  C, PALETTE, NO_GROUP_COLOR, norm, groupColor, createList, addListItem, addTypedItem, mergeDuplicates, setItemDone, setItemsDone, flatProducts, deleteListItem,
   deleteList, deleteDoneItems, uncheckAll, childrenOf, progress, findProduct, resolveGroup, setItemGroup, sortItems, untouchProduct,
 } from '../data'
+import { sumQty } from '../quantity'
 import { AddBar, Check, Field, GroupPicker, Icon, Sheet, confirmAction, scrollContentTop, useGroups, useSwipeBack } from '../components/ui'
 
 const LS_LIST = 'nd.currentList'
+const LS_FLAT = 'nd.flatList' // показывать список по продуктам, а не по блюдам
 const FREQUENT_LIMIT = 10 // сколько продуктов показывать в «Часто покупаю»
 const MIN_USES = 2 // купленное один раз туда не попадает
 
@@ -16,6 +18,8 @@ export default function Shopping() {
   const { byId: groupsById } = useGroups()
   const [listId, setListId] = useState(() => localStorage.getItem(LS_LIST))
   const [path, setPath] = useState([]) // стек id элементов, в которые «провалились»
+  const [flat, setFlatState] = useState(() => localStorage.getItem(LS_FLAT) === '1')
+  const setFlat = (v) => { setFlatState(v); localStorage.setItem(LS_FLAT, v ? '1' : '0') }
   const [sheet, setSheet] = useState(null) // 'new-list' | 'list-menu' | 'rename' | 'reminders' | 'catalog'
 
   const sortedLists = useMemo(() => [...lists].sort((a, b) => (a.order || 0) - (b.order || 0)), [lists])
@@ -77,6 +81,7 @@ export default function Shopping() {
 
   const listItems = list ? items.filter((i) => i.listId === list.id) : []
   const rootItems = childrenOf(listItems, null)
+  const hasDishes = rootItems.some((r) => listItems.some((i) => i.parentId === r.id))
 
   return (
     <div className="page">
@@ -106,8 +111,14 @@ export default function Shopping() {
         <section className="card list-card">
           <AddBar placeholder={`Добавить в «${list.name}»`}
             onAdd={(name, groupId, explicit) => addTypedItem({ listId: list.id, name, groupId, explicitGroup: explicit })} />
-          <ItemRows items={rootItems} all={listItems} groupsById={groupsById}
-            onOpen={(id) => openFromList([id])} empty="Список пуст. Добавьте продукт выше или нажмите на продукт в карусели." />
+          {hasDishes && (
+            <div className="segmented list-view">
+              <button className={flat ? '' : 'on'} onClick={() => setFlat(false)}>По блюдам</button>
+              <button className={flat ? 'on' : ''} onClick={() => setFlat(true)}>Все продукты</button>
+            </div>
+          )}
+          {hasDishes && flat ? <FlatRows items={listItems} groupsById={groupsById} onOpen={openItem} /> : <ItemRows items={rootItems} all={listItems} groupsById={groupsById}
+            onOpen={(id) => openFromList([id])} empty="Список пуст. Добавьте продукт выше или нажмите на продукт в карусели." />}
         </section>
       ) : (
         <div className="empty-state">
@@ -158,6 +169,35 @@ function ItemRows({ items, all, groupsById, onOpen, empty }) {
             </div>
             {p.total > 0 && <span className="badge">{p.done}/{p.total}</span>}
             <Icon name="chevronRight" size={18} className="chev" />
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** Все продукты списка подряд: одинаковые из разных блюд — одной строкой с общим количеством. */
+function FlatRows({ items, groupsById, onOpen }) {
+  const rows = useMemo(() => sortItems(flatProducts(items), [], groupsById), [items, groupsById])
+  return (
+    <ul className="items">
+      {rows.map((row) => {
+        const color = groupColor(groupsById, row.groupId)
+        const single = row.items.length === 1 ? row.items[0] : null
+        const qty = sumQty(row.items.map((x) => x.item.note))
+        // «Борщ: 2 шт. · Плов: 300 г»; у одного продукта хватает названия блюда
+        const dishes = single ? single.dish
+          : row.items.map((x) => `${x.dish || 'отдельно'}${x.item.note ? `: ${x.item.note}` : ''}`).join(' · ')
+        return (
+          <li key={row.key} className={`item ${row.done ? 'done' : ''} ${single ? '' : 'joined'}`} style={{ '--c': color }}
+            onClick={single ? () => onOpen(single.item) : undefined}>
+            <Check checked={row.done} color={color} onChange={(v) => setItemsDone(row.items.map((x) => x.item.id), v)} label={`Отметить «${row.name}»`} />
+            <div className="item-text">
+              <span className="item-name">{row.name}{qty && <span className="item-qty">{qty}</span>}</span>
+              {dishes && <span className="item-note">{dishes}</span>}
+              {row.remind && !row.done && <span className="remind-tag">не забыть</span>}
+            </div>
+            {single && <Icon name="chevronRight" size={18} className="chev" />}
           </li>
         )
       })}
@@ -228,7 +268,7 @@ function ItemDetail({ itemId, items, groupsById, backLabel, onBack, onOpen }) {
 
       <button className="btn danger wide" onClick={() => {
         const extra = kids.length ? ' вместе с подпунктами' : ''
-        if (confirmAction(`Удалить «${item.name}»${extra}?`)) { deleteListItem(item.id); onBack() }
+        if (confirmAction(`Удалить «${item.name}»${extra}?`)) { undoable(`«${item.name}» удалено`, () => deleteListItem(item.id)); onBack() }
       }}>
         <Icon name="trash" size={18} /> Удалить
       </button>
@@ -251,9 +291,9 @@ function toggleFromCarousel(inList, ensureList, name, groupId) {
   if (existing) {
     const hasKids = getCollection(C.listItems).some((i) => i.parentId === existing.id)
     if (!hasKids) {
-      // повторное нажатие отменяет добавление — и не засчитывается как покупка
+      // повторное нажатие отменяет добавление
       deleteListItem(existing.id)
-      untouchProduct(name)
+      if (existing.cnt === undefined) untouchProduct(name) // раньше покупка засчитывалась уже при добавлении
     }
     return
   }
@@ -449,7 +489,7 @@ function StockSheet({ rootItems, listName, groupsById, ensureList, onClose }) {
                   <li key={s.id}>
                     <EntryEditor entry={s} onClose={() => setEditing(null)}
                       onSave={(patch) => { update(s.id, patch); mergeDuplicates(C.staples, s.id); setEditing(null) }}
-                      onDelete={() => { remove(s.id); setEditing(null) }} />
+                      onDelete={() => { undoable(`«${s.name}» удалено`, () => remove(s.id)); setEditing(null) }} />
                   </li>
                 ) : (
                   <li key={s.id} className="entry" style={{ '--c': group.color }} onClick={() => setEditing(s.id)}>
@@ -521,9 +561,9 @@ function ListMenu({ list, hasDone, onClose, onRename }) {
       <div className="menu">
         <button onClick={onRename}>Переименовать</button>
         <button disabled={!hasDone} onClick={act(() => uncheckAll(list.id))}>Снять все отметки</button>
-        <button disabled={!hasDone} onClick={act(() => deleteDoneItems(list.id))}>Удалить купленное</button>
+        <button disabled={!hasDone} onClick={act(() => undoable('Купленное удалено', () => deleteDoneItems(list.id)))}>Удалить купленное</button>
         <button className="danger" onClick={() => {
-          if (confirmAction(`Удалить список «${list.name}» целиком?`)) { deleteList(list.id); onClose() }
+          if (confirmAction(`Удалить список «${list.name}» целиком?`)) { undoable(`Список «${list.name}» удалён`, () => deleteList(list.id)); onClose() }
         }}>Удалить список</button>
       </div>
     </Sheet>
@@ -566,7 +606,7 @@ function RemindersSheet({ onClose }) {
           <li key={r.id}>
             <EntryEditor entry={r} onClose={() => setEditing(null)}
               onSave={(patch) => { update(r.id, patch); mergeDuplicates(C.reminders, r.id); setEditing(null) }}
-              onDelete={() => { remove(r.id); setEditing(null) }} />
+              onDelete={() => { undoable(`«${r.name}» удалено`, () => remove(r.id)); setEditing(null) }} />
           </li>
         ) : (
           <li key={r.id} className="entry" style={{ '--c': byId.get(r.groupId)?.color || NO_GROUP_COLOR }} onClick={() => setEditing(r.id)}>
@@ -623,7 +663,7 @@ function ProductsTab() {
                     </label>
                   }
                   onSave={(patch) => { update(p.id, { ...patch, pinned }); mergeDuplicates(C.products, p.id); setEditing(null) }}
-                  onDelete={() => { remove(p.id); setEditing(null) }} />
+                  onDelete={() => { undoable(`«${p.name}» удалено`, () => remove(p.id)); setEditing(null) }} />
               </li>
             ) : (
               <li key={p.id} className="entry" style={{ '--c': g.color }} onClick={() => { setPinned(!!p.pinned); setEditing(p.id) }}>
@@ -692,7 +732,7 @@ function GroupEditor({ group, isNew, order, onClose }) {
       <div className="row-actions">
         {!isNew && (
           <button className="btn danger" onClick={() => {
-            if (confirmAction(`Удалить группу «${group.name}»? Продукты останутся, но станут серыми.`)) { remove(group.id); onClose() }
+            if (confirmAction(`Удалить группу «${group.name}»? Продукты останутся, но станут серыми.`)) { undoable(`Группа «${group.name}» удалена`, () => remove(group.id)); onClose() }
           }}><Icon name="trash" size={18} /></button>
         )}
         <button className="btn" onClick={onClose}>Отмена</button>

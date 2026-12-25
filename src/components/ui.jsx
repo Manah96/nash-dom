@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { C, norm, resolveGroup, sortedGroups } from '../data'
-import { useCollection } from '../store'
+import { useCollection, undoLast, useUndo } from '../store'
 
 // ---------- иконки ----------
 
@@ -287,4 +287,17 @@ export function scrollContentTop() {
 
 export function confirmAction(text) {
   return window.confirm(text)
+}
+
+/** Полоска «Удалено · Вернуть» внизу экрана. Поверх окон, чтобы работала и в них. */
+export function UndoBar() {
+  const undo = useUndo()
+  if (!undo) return null
+  return createPortal(
+    <div className="undo-bar" role="status">
+      <span>{undo.text}</span>
+      <button onClick={undoLast}>Вернуть</button>
+    </div>,
+    document.body,
+  )
 }

@@ -452,3 +452,28 @@ body.keyboard-open .content { padding-bottom: 24px; }
 .backup-list li + li { border-top: 1px solid var(--line); }
 .backup-list button { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 44px; text-align: left; }
 .backup-list button span:last-child { color: var(--accent); }
+
+/* ---------- «Вернуть» после удаления ---------- */
+.undo-bar { position: fixed; left: 12px; right: 12px; bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 10px); z-index: 55;
+  max-width: 616px; margin: 0 auto; padding: 4px 6px 4px 16px; display: flex; align-items: center; gap: 12px;
+  background: #2c2c2e; color: #fff; border-radius: 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3); }
+.undo-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.undo-bar button { flex: none; min-height: 44px; padding: 0 12px; color: #64b5ff; font-weight: 600; }
+
+/* ---------- все продукты списка ---------- */
+.segmented.list-view { margin: 10px 14px; }
+.item.joined { cursor: default; }
+.item-qty { margin-left: 8px; font-size: 15px; font-weight: 600; }
+
+/* ---------- сравнение месяцев ---------- */
+.compare-btn { margin: 0 0 4px; }
+.compare-lead { font-size: 17px; margin: 4px 4px 12px; }
+.compare { padding: 4px 14px; margin-bottom: 10px; }
+.compare-row { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px; padding: 10px 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+.compare-row + .compare-row { border-top: 1px solid var(--line); }
+.compare-row > span:not(:first-child) { text-align: right; }
+.compare-row.head { color: var(--muted); font-size: 13px; }
+.compare-row.sum { font-weight: 700; }
+.diff { display: block; font-size: 13px; font-weight: 500; }
+.diff.more { color: var(--red); }
+.diff.less { color: var(--green); }
