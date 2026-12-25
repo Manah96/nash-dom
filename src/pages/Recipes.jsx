@@ -599,7 +599,7 @@ function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
 function ToListSheet({ recipe, lines, factor, servings, onClose, onDone }) {
   const items = lines.map((l, i) => ({ ...l, i })).filter((l) => !l.section)
   // вода и прочее, что обычно не покупают, — сразу без отметки
-  const skip = (n) => /^(вода|вода кипяч|кипяток|лёд|лед)\b/i.test(n)
+  const skip = (n) => /^(вода|кипяток|лёд|лед)(?![а-яё])/i.test(n)
   const [picked, setPicked] = useState(() => new Set(items.filter((l) => !skip(l.name)).map((l) => l.i)))
   const listName = peekShoppingList()?.name || 'Покупки'
   const toggle = (i) => setPicked((s) => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n })

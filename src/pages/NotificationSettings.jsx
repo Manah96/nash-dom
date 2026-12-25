@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DEFAULT_PREFS, disableOnDevice, enableOnDevice, getDeviceState, loadPrefs, savePrefs } from '../push'
+import { DEFAULT_PREFS, DUE_PREFS, disableOnDevice, enableOnDevice, getDeviceState, loadPrefs, savePrefs } from '../push'
 
 const DEVICE_TEXT = {
   'need-install': 'Чтобы получать уведомления, откройте приложение с иконки на экране «Домой», а не во вкладке Safari.',
@@ -8,6 +8,7 @@ const DEVICE_TEXT = {
 }
 
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1)
+const DUE_BEFORE = [[0, 'в тот же день'], [1, 'за день'], [2, 'за 2 дня'], [3, 'за 3 дня'], [5, 'за 5 дней'], [7, 'за неделю']]
 const HOURS = Array.from({ length: 24 }, (_, i) => i)
 
 /** Блок «Настройки уведомлений». demo — показать без облака (для проверки вёрстки на компьютере). */
@@ -20,7 +21,7 @@ export default function NotificationSettings({ user, demo = false }) {
 
   useEffect(() => {
     if (demo) {
-      setPrefs(DEFAULT_PREFS)
+      setPrefs({ ...DEFAULT_PREFS, ...DUE_PREFS, dueReady: true })
       setDevice('off')
       return
     }
@@ -135,9 +136,29 @@ export default function NotificationSettings({ user, demo = false }) {
           <DayPicker label="Какого числа" value={prefs.plan_day} disabled={off || !prefs.notify_plan}
             onChange={(d) => change({ plan_day: d })} />
 
+          <label className="switch-row">
+            <span className="switch-text">
+              <span>Срок оплаты</span>
+              <span className="hint">{prefs.dueReady
+                ? 'Напомнит о неоплаченных тратах, у которых указан срок'
+                : 'Ещё не настроено в Supabase'}</span>
+            </span>
+            <input type="checkbox" className="switch" disabled={off || !prefs.dueReady} checked={prefs.dueReady && prefs.notify_due}
+              onChange={(e) => change({ notify_due: e.target.checked })} />
+          </label>
+          {prefs.dueReady && (
+            <div className="pick-row sub">
+              <span>Когда напомнить</span>
+              <select className="mini-select" value={prefs.due_before} disabled={off || !prefs.notify_due}
+                onChange={(e) => change({ due_before: Number(e.target.value) })}>
+                {DUE_BEFORE.map(([d, text]) => <option key={d} value={d}>{text}</option>)}
+              </select>
+            </div>
+          )}
+
           <div className="pick-row">
             <span>Время уведомлений о тратах</span>
-            <select className="mini-select" value={prefs.notify_hour} disabled={off || (!prefs.notify_month_start && !prefs.notify_plan)}
+            <select className="mini-select" value={prefs.notify_hour} disabled={off || (!prefs.notify_month_start && !prefs.notify_plan && !(prefs.dueReady && prefs.notify_due))}
               onChange={(e) => change({ notify_hour: Number(e.target.value) })}>
               {HOURS.map((h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}
             </select>

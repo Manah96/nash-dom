@@ -1,5 +1,7 @@
 // Количества продуктов: разбор строк рецепта, пересчёт на порции, сложение.
 
+import { toNominative } from './nominative.js'
+
 const FRACTIONS = { '¼': 1 / 4, '½': 1 / 2, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3 }
 const FR = '[¼½¾⅓⅔]'
 // «2», «1,5», «1/2», «1 1/2», «1½», «½»
@@ -35,7 +37,7 @@ export function splitIngredient(line) {
   if (m && HAS_LETTER.test(m[1])) [, full, qty] = m
   else if ((m = LEADING.exec(text)) && HAS_LETTER.test(m[2])) [, qty, full] = m
   else if ((m = TRAILING.exec(text) || TO_TASTE.exec(text)) && HAS_LETTER.test(m[1])) [, full, qty] = m
-  full = full.trim()
+  full = toNominative(full.trim())
   const name = full.replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim() || full
   return { name: capital(name), full: capital(full), qty: qty.trim() }
 }

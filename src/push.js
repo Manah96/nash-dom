@@ -13,6 +13,8 @@ export const DEFAULT_PREFS = {
   plan_day: 5,
   notify_hour: 10,
 }
+// появились позже (supabase/push-due.sql): пока их нет в базе, остальные настройки должны сохраняться
+export const DUE_PREFS = { notify_due: true, due_before: 1 }
 
 export const pushSupported =
   typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
@@ -82,12 +84,15 @@ export async function refreshSubscription(userId) {
 export async function loadPrefs(userId) {
   const { data, error } = await supabase.from('push_prefs').select('*').eq('user_id', userId).maybeSingle()
   if (error) throw new Error(error.message)
-  return { ...DEFAULT_PREFS, ...(data || {}) }
+  let dueReady = data ? 'notify_due' in data : false
+  if (!data) dueReady = !(await supabase.from('push_prefs').select('notify_due').limit(1)).error
+  return { ...DEFAULT_PREFS, ...DUE_PREFS, ...(data || {}), dueReady }
 }
 
 export async function savePrefs(userId, prefs) {
   const row = { user_id: userId, updated_at: new Date().toISOString() }
-  for (const k of Object.keys(DEFAULT_PREFS)) row[k] = prefs[k]
+  const keys = [...Object.keys(DEFAULT_PREFS), ...(prefs.dueReady ? Object.keys(DUE_PREFS) : [])]
+  for (const k of keys) row[k] = prefs[k]
   const { error } = await supabase.from('push_prefs').upsert(row)
   if (error) throw new Error(error.message)
 }

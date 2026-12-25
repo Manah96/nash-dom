@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useCollection, useStatus, put, update, remove, getRecord, undoable } from '../store'
 import {
   C, BLOCKS, CURRENCIES, money, parseAmount, currentMonth, shiftMonth, monthLabel, monthGenitive, monthInstrumental, monthPrepositional,
-  copyExpensesFromMonth, copySource, markMonthCopy, previousMonth, compareMonths, expenseTotals, toRub, monthRate, ensureMonthRate, fetchCbrRate, setMonthRate, formatRate,
+  copyExpensesFromMonth, copySource, markMonthCopy, previousMonth, compareMonths, dueInfo, expenseTotals, toRub, monthRate, ensureMonthRate, fetchCbrRate, setMonthRate, formatRate,
 } from '../data'
 import { Check, Field, Icon, Sheet, confirmAction } from '../components/ui'
 
+const DAYS = Array.from({ length: 31 }, (_, i) => i + 1)
 const LS_MONTH = 'nd.month'
 const LS_CURRENCY = 'nd.currency' // валюта, выбранная в прошлый раз — по умолчанию для новой позиции
 
@@ -223,6 +224,11 @@ function MonthNotes({ month }) {
   )
 }
 
+function Due({ expense }) {
+  const due = dueInfo(expense)
+  return due && <span className={`tag due ${due.level}`}>{due.text}</span>
+}
+
 function ExpenseBlock({ block, items, kztPerRub, onAdd, onEdit }) {
   const { total, done } = expenseTotals(items, kztPerRub)
   return (
@@ -242,6 +248,7 @@ function ExpenseBlock({ block, items, kztPerRub, onAdd, onEdit }) {
             <span className="expense-name">
               {e.name}
               {e.excluded && <span className="tag">не учитывается</span>}
+              <Due expense={e} />
             </span>
             <span className="expense-amount">
               {money(e.amount, e.currency)}
@@ -262,11 +269,12 @@ function ExpenseSheet({ month, editing, kztPerRub, onClose, nextOrder }) {
   const [currency, setCurrency] = useState(item?.currency || localStorage.getItem(LS_CURRENCY) || 'RUB')
   const [excluded, setExcluded] = useState(!!item?.excluded)
   const [block, setBlock] = useState(item?.block || editing.block)
+  const [dueDay, setDueDay] = useState(item?.dueDay || 0) // 0 — без срока
   const valid = name.trim() && amount.trim() !== '' && Number.isFinite(Number(amount.replace(/\s/g, '').replace(',', '.')))
 
   const save = () => {
     if (!valid) return
-    const data = { name: name.trim(), amount: parseAmount(amount), currency, excluded, block }
+    const data = { name: name.trim(), amount: parseAmount(amount), currency, excluded, block, dueDay: dueDay || null }
     if (item) update(item.id, data)
     else put(C.expenses, { ...data, month, done: false, order: nextOrder })
     localStorage.setItem(LS_CURRENCY, currency)
@@ -299,6 +307,12 @@ function ExpenseSheet({ month, editing, kztPerRub, onClose, nextOrder }) {
         <Field label="Блок">
           <select className="input" value={block} onChange={(e) => setBlock(e.target.value)}>
             {BLOCKS.map((b) => <option key={b.key} value={b.key}>{b.title}</option>)}
+          </select>
+        </Field>
+        <Field label="Оплатить до">
+          <select className="input" value={dueDay} onChange={(e) => setDueDay(Number(e.target.value))}>
+            <option value={0}>Без срока</option>
+            {DAYS.map((d) => <option key={d} value={d}>{d}-го числа</option>)}
           </select>
         </Field>
         <label className="toggle-row">

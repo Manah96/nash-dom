@@ -11,7 +11,7 @@ export const C = {
   recipes: 'recipes', // { title, url, source, image, servings, time, description, ingredients: [строки], steps: [{ text, image }], notes, favorite, createdAt }
   lists: 'lists', // { name, order, sort: 'added' | 'group' }
   listItems: 'listItems', // { listId, parentId, name, groupId, note, done, order, cnt }; cnt = 1 — эта покупка уже засчитана в «Часто покупаю», 0 — ещё нет
-  expenses: 'expenses', // { month: 'YYYY-MM', block, name, amount, currency: 'RUB' | 'KZT', done, excluded, order }
+  expenses: 'expenses', // { month: 'YYYY-MM', block, name, amount, currency: 'RUB' | 'KZT', done, excluded, order, dueDay }; dueDay — оплатить до этого числа (1–31) или null
   monthNotes: 'monthNotes', // заметки к месяцу в «Тратах», id note-YYYY-MM: { month, text }
   months: 'months', // служебное про месяц в «Тратах», id month-YYYY-MM: { month, copy: 'done' | 'skip' }
   rates: 'rates', // курс месяца, id rate-YYYY-MM: { month, kztPerRub, source: 'cbr' | 'manual', date }
@@ -127,6 +127,9 @@ function addUses(name, groupId, delta) {
 /** Снять покупку, засчитанную по старому правилу — ещё при добавлении в список. */
 export const untouchProduct = (name) => addUses(name, null, -1)
 
+/** Ключ продукта без учёта порядка слов: «Сливочное масло» и «Масло сливочное» — одно и то же. */
+const productKey = (name) => norm(name).split(/\s+/).sort().join(' ')
+
 /**
  * Засчитать покупку при отметке и снять при её отмене. Возвращает новое значение cnt.
  * У записей без cnt (добавлены раньше) покупка была засчитана ещё при добавлении.
@@ -137,7 +140,7 @@ function countPurchase(item, done, seen) {
     if (item.cnt !== 0) addUses(item.name, item.groupId, -1)
     return 0
   }
-  const n = norm(item.name)
+  const n = productKey(item.name)
   const first = !seen.has(n)
   seen.add(n)
   if (item.cnt === undefined) return 1
@@ -328,7 +331,7 @@ export function flatProducts(items) {
   const rows = new Map()
   for (const item of items) {
     if (groups.has(item.id)) continue
-    const key = norm(item.name)
+    const key = productKey(item.name)
     if (!rows.has(key)) rows.set(key, [])
     rows.get(key).push({ item, dish: byId.get(item.parentId)?.name || '' })
   }
@@ -405,6 +408,20 @@ function notCopied(all, from, to) {
   })
 }
 
+/**
+ * Срок оплаты неоплаченной позиции: { text, level } или null. level: 'late' — просрочено, 'soon' — сегодня-послезавтра.
+ * Если в месяце нет такого числа (31-е в ноябре), срок — последний день. Так же считает push_due в supabase/push-due.sql.
+ */
+export function dueInfo(e, now = new Date()) {
+  if (!e.dueDay || e.done || e.excluded) return null
+  const [y, m] = e.month.split('-').map(Number)
+  const day = Math.min(e.dueDay, new Date(y, m, 0).getDate())
+  const left = Math.round((Date.UTC(y, m - 1, day) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400_000)
+  if (left < 0) return { text: `просрочено, надо было до ${day}-го`, level: 'late' }
+  if (left <= 2) return { text: `оплатить ${['сегодня', 'завтра', 'послезавтра'][left]}`, level: 'soon' }
+  return { text: `до ${day}-го`, level: '' }
+}
+
 const monthId = (month) => `month-${month}`
 
 /** Из какого месяца предложить перенос позиций или null, если предлагать не нужно. */
@@ -445,7 +462,7 @@ export function copyExpensesFromMonth(from, to) {
     for (const e of src) {
       put(C.expenses, {
         month: to, block: e.block, name: e.name, amount: e.amount, currency: e.currency || 'RUB',
-        done: false, excluded: !!e.excluded, order: e.order,
+        done: false, excluded: !!e.excluded, order: e.order, dueDay: e.dueDay || null,
       })
     }
     markMonthCopy(to, 'done')

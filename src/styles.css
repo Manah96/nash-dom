@@ -477,3 +477,8 @@ body.keyboard-open .content { padding-bottom: 24px; }
 .diff { display: block; font-size: 13px; font-weight: 500; }
 .diff.more { color: var(--red); }
 .diff.less { color: var(--green); }
+
+/* ---------- срок оплаты ---------- */
+.tag.due.soon { color: #c76a00; font-weight: 600; }
+.tag.due.late { color: var(--red); font-weight: 600; }
+@media (prefers-color-scheme: dark) { .tag.due.soon { color: #ffb340; } }
