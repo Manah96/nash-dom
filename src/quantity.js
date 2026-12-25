@@ -98,7 +98,7 @@ export function sumQty(list) {
   const sums = new Map()
   const texts = new Set()
   for (const q of list) {
-    const text = (q || '').trim()
+    const text = (q || '').trim().replace(/(\d)[\u00a0\u202f](?=\d{3})/g, '$1') // «1 000 мл» → «1000 мл»
     if (!text) continue
     const m = ONE.exec(text)
     if (!m) { texts.add(text); continue }

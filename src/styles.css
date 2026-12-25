@@ -482,3 +482,32 @@ body.keyboard-open .content { padding-bottom: 24px; }
 .tag.due.soon { color: #c76a00; font-weight: 600; }
 .tag.due.late { color: var(--red); font-weight: 600; }
 @media (prefers-color-scheme: dark) { .tag.due.soon { color: #ffb340; } }
+
+/* ---------- меню на неделю ---------- */
+.week-switch .month-label { display: flex; flex-direction: column; align-items: center; font-size: 18px; }
+.week-name { font-size: 13px; font-weight: 500; color: var(--muted); }
+.card.week-day + .card.week-day { margin-top: 10px; }
+.week-day.past { opacity: 0.6; }
+.week-day-head { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 14px; }
+.week-day-name { font-weight: 600; }
+.week-day.today .week-day-name { color: var(--accent); }
+.week-day-date { flex: 1; font-size: 14px; color: var(--muted); }
+.week-day-head .icon-btn { color: var(--accent); }
+.week-dish { display: flex; align-items: center; padding-right: 6px; border-top: 1px solid var(--line); }
+.week-dish-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px 0 8px 14px; min-height: 52px; text-align: left; }
+.week-dish-img { flex: none; width: 52px; height: 44px; border-radius: 8px; object-fit: cover; }
+.week-dish-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.week-dish-title { font-size: 16px; line-height: 1.25; overflow-wrap: anywhere; }
+.week-dish .hint { font-size: 13px; }
+.in-list { color: var(--green); }
+.week-hint { margin: 14px 4px 0; }
+.week-free { margin-bottom: 12px; background: var(--card); overflow-wrap: anywhere; }
+.week-pick { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 14px; text-align: left; border-bottom: 1px solid var(--line); }
+.entries > li:last-child .week-pick { border-bottom: 0; }
+.week-pick .fav { color: var(--red); }
+.week-servings { display: flex; align-items: center; justify-content: space-between; margin: 6px 2px 14px; }
+.week-sub { font-size: 15px; margin: 4px 4px 8px; }
+.entries + .week-sub { margin-top: 18px; }
+.week-sub-hint { margin: 0 4px 8px; }
+.entries + .week-sub-hint { margin-top: 14px; }
+.recipe-detail .btn.wide.to-menu { margin-top: 10px; }

@@ -9,6 +9,7 @@ export const C = {
   reminders: 'reminders', // «не забыть»: { name, groupId, order }
   staples: 'staples', // «всегда дома» — что должно быть дома всегда: { name, groupId, order }
   recipes: 'recipes', // { title, url, source, image, servings, time, description, ingredients: [строки], steps: [{ text, image }], notes, favorite, createdAt }
+  menu: 'menu', // меню на неделю: { date: 'YYYY-MM-DD', recipeId | null, title, servings, inList, order }; inList — продукты уже отправлены в покупки
   lists: 'lists', // { name, order, sort: 'added' | 'group' }
   listItems: 'listItems', // { listId, parentId, name, groupId, note, done, order, cnt }; cnt = 1 — эта покупка уже засчитана в «Часто покупаю», 0 — ещё нет
   expenses: 'expenses', // { month: 'YYYY-MM', block, name, amount, currency: 'RUB' | 'KZT', done, excluded, order, dueDay }; dueDay — оплатить до этого числа (1–31) или null
@@ -128,7 +129,7 @@ function addUses(name, groupId, delta) {
 export const untouchProduct = (name) => addUses(name, null, -1)
 
 /** Ключ продукта без учёта порядка слов: «Сливочное масло» и «Масло сливочное» — одно и то же. */
-const productKey = (name) => norm(name).split(/\s+/).sort().join(' ')
+export const productKey = (name) => norm(name).split(/\s+/).sort().join(' ')
 
 /**
  * Засчитать покупку при отметке и снять при её отмене. Возвращает новое значение cnt.

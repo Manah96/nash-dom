@@ -7,9 +7,13 @@ import {
   isSection, fetchRecipe, saveRecipe, currentShoppingList, peekShoppingList, addRecipeToList,
   SOURCES, SOURCE_NAMES, browseCatalog, searchCatalog, deleteRecipe,
 } from '../recipes'
+import { RecipeImage, preloadRecipeImages } from '../components/RecipeImage'
+import { addDish, dayLabel, isWater } from '../menu'
+import WeekMenu, { PickDaySheet } from './WeekMenu'
 import { deviceId, isStoredPhoto, runPhotoQueue, usePhotoQueue } from '../photos'
 
 const SS_OPEN = 'nd.recipe' // открытый рецепт — чтобы вернуться к нему после «Покупок»
+const SS_DISH = 'nd.recipeDish' // рецепт открыт из меню: { id, servings } блюда
 const SS_TAB = 'nd.recipesTab'
 const SS_PREVIEW = 'nd.recipePreview'
 const SS_SCROLL = 'nd.recipeScroll' // где остановились в открытом рецепте
@@ -26,13 +30,22 @@ export default function Recipes() {
     if (card) sessionStorage.setItem(SS_PREVIEW, JSON.stringify(card)); else sessionStorage.removeItem(SS_PREVIEW)
     setPreviewState(card)
   }
+  const [dish, setDishState] = useState(() => { // блюдо меню, из которого открыт рецепт
+    try { return JSON.parse(sessionStorage.getItem(SS_DISH)) } catch { return null }
+  })
+  const setDish = (d) => {
+    if (d) sessionStorage.setItem(SS_DISH, JSON.stringify(d)); else sessionStorage.removeItem(SS_DISH)
+    setDishState(d)
+  }
+  const [week, setWeek] = useState(0) // неделя меню: 0 — текущая
   const [sheet, setSheet] = useState(null) // 'add' | { edit: recipe | null }
-  const scrolls = useRef({ book: 0, browse: 0 })
+  const scrolls = useRef({ book: 0, menu: 0, browse: 0 })
 
   const content = () => document.querySelector('.content')
   const rememberScroll = () => { scrolls.current[tab] = content()?.scrollTop || 0 }
   const setTab = (t) => { rememberScroll(); sessionStorage.setItem(SS_TAB, t); setTabState(t) }
-  const setOpenId = (id) => {
+  const setOpenId = (id, fromDish = null) => {
+    setDish(fromDish && { id: fromDish.id, servings: fromDish.servings })
     if (id) {
       if (!openId && !preview) rememberScroll()
       sessionStorage.setItem(SS_OPEN, id)
@@ -55,7 +68,7 @@ export default function Recipes() {
   if (open) {
     return (
       <>
-        <RecipeDetail key={open.id} recipe={open} onBack={() => setOpenId(null)} onEdit={() => setSheet({ edit: open })} />
+        <RecipeDetail key={open.id} recipe={open} dish={dish} backTo={tab === 'menu' ? 'Меню' : 'Рецепты'} onBack={() => setOpenId(null)} onEdit={() => setSheet({ edit: open })} />
         {sheet?.edit && <RecipeEditor recipe={sheet.edit} onClose={() => setSheet(null)} onSaved={() => setSheet(null)} />}
       </>
     )
@@ -74,12 +87,13 @@ export default function Recipes() {
 
       <div className="segmented">
         <button className={tab === 'book' ? 'on' : ''} onClick={() => setTab('book')}>Моя книга{recipes.length ? ` · ${recipes.length}` : ''}</button>
+        <button className={tab === 'menu' ? 'on' : ''} onClick={() => setTab('menu')}>Меню</button>
         <button className={tab === 'browse' ? 'on' : ''} onClick={() => setTab('browse')}>Обзор</button>
       </div>
 
-      {tab === 'book'
-        ? <BookView recipes={recipes} onOpen={setOpenId} onAdd={() => setSheet('add')} onBrowse={() => setTab('browse')} />
-        : <BrowseView recipes={recipes} onOpenSaved={setOpenId} onPreview={openPreview} />}
+      {tab === 'book' && <BookView recipes={recipes} onOpen={setOpenId} onAdd={() => setSheet('add')} onBrowse={() => setTab('browse')} />}
+      {tab === 'menu' && <WeekMenu recipes={recipes} week={week} setWeek={setWeek} onOpen={setOpenId} />}
+      {tab === 'browse' && <BrowseView recipes={recipes} onOpenSaved={setOpenId} onPreview={openPreview} />}
 
       {sheet === 'add' && (
         <AddRecipeSheet onClose={() => setSheet(null)} onManual={() => setSheet({ edit: null })}
@@ -349,40 +363,6 @@ function PreviewRecipe({ card, onBack, onSaved }) {
   )
 }
 
-// Уже показанные фото держим в памяти, пока приложение открыто: при возврате на вкладку или в «Обзор»
-// iPhone рисует их сразу, а не загружает и распаковывает заново.
-const keptImages = new Map() // ссылка → Image
-const KEEP_MAX = 250
-
-function keepImage(src) {
-  if (!src) return
-  const img = keptImages.get(src)
-  if (img) { keptImages.delete(src); keptImages.set(src, img); return } // свежее — в конец очереди
-  const el = new Image()
-  el.referrerPolicy = 'no-referrer'
-  el.src = src
-  keptImages.set(src, el)
-  if (keptImages.size > KEEP_MAX) keptImages.delete(keptImages.keys().next().value)
-}
-
-/** Загрузить фото рецепта заранее — пока читаете начало, дальние шаги уже готовы. */
-function preloadRecipeImages(recipe) {
-  ;[recipe.image, ...(recipe.steps || []).map((s) => s.image)].forEach(keepImage)
-}
-
-/**
- * Фото с сайта. no-referrer — чтобы сайт не отказывал в показе картинки чужому приложению.
- * lazy (грузить, когда долистали) — только для ещё не виденных фото в длинных списках.
- */
-function RecipeImage({ src, className, onClick, eager = false }) {
-  const [failed, setFailed] = useState(false)
-  if (!src || failed) return <span className={`${className} no-img`}><Icon name="book" size={28} stroke={1.6} /></span>
-  return (
-    <img className={className} src={src} alt="" loading={eager || keptImages.has(src) ? 'eager' : 'lazy'} referrerPolicy="no-referrer"
-      onLoad={() => keepImage(src)} onError={() => setFailed(true)} onClick={onClick} />
-  )
-}
-
 // ---------- добавление по ссылке ----------
 
 function AddRecipeSheet({ onClose, onManual, onAdded }) {
@@ -434,15 +414,17 @@ function AddRecipeSheet({ onClose, onManual, onAdded }) {
 
 // ---------- карточка рецепта ----------
 
-function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
+function RecipeDetail({ recipe, dish = null, backTo = 'Рецепты', onBack, onEdit, preview = false, onSave }) {
   const base = recipe.servings || 0
-  const [servings, setServings] = useState(base || 0)
+  const [servings, setServings] = useState((base && dish?.servings) || base)
   const factor = base && servings ? servings / base : 1
   const [checked, setChecked] = useState(() => new Set()) // отмеченные ингредиенты (пока готовите)
   const [doneSteps, setDoneSteps] = useState(() => new Set())
   const [menu, setMenu] = useState(false)
   const [toList, setToList] = useState(false)
   const [added, setAdded] = useState('')
+  const [toMenu, setToMenu] = useState(false)
+  const [planned, setPlanned] = useState('') // день, на который добавили в меню
   const [notes, setNotes] = useState(recipe.notes || '')
   const [zoom, setZoom] = useState(null)
   const awake = useWakeLock()
@@ -480,7 +462,7 @@ function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
   return (
     <div className="page detail recipe-detail" ref={swipeRef}>
       <header className="nav-bar">
-        <button className="back-btn" onClick={onBack}><Icon name="chevronLeft" size={22} stroke={2.5} /><span>{preview ? 'Обзор' : 'Рецепты'}</span></button>
+        <button className="back-btn" onClick={onBack}><Icon name="chevronLeft" size={22} stroke={2.5} /><span>{preview ? 'Обзор' : backTo}</span></button>
         {preview ? (
           <button className="btn primary save-btn" onClick={onSave}><Icon name="book" size={18} /> Сохранить</button>
         ) : (
@@ -533,6 +515,11 @@ function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
           )}
         </>
       )}
+      {!preview && (planned ? (
+        <p className="added-note"><Icon name="check" size={16} stroke={3} /> В меню: {planned}</p>
+      ) : (
+        <button className="btn wide to-menu" onClick={() => setToMenu(true)}><Icon name="calendar" size={19} /> Добавить в меню</button>
+      ))}
 
       {recipe.steps?.length > 0 && (
         <>
@@ -585,7 +572,15 @@ function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
       )}
       {toList && (
         <ToListSheet recipe={recipe} lines={lines} factor={factor} servings={base ? servings : 0}
-          onClose={() => setToList(false)} onDone={(listName) => { setToList(false); setAdded(listName) }} />
+          onClose={() => setToList(false)} onDone={(listName) => { setToList(false); setAdded(listName); if (dish) update(dish.id, { inList: true }) }} />
+      )}
+      {toMenu && (
+        <PickDaySheet onClose={() => setToMenu(false)} onPick={(day) => {
+          // продукты только что отправили в покупки — второй раз из меню их предлагать не нужно
+          addDish(day, { recipe, servings, inList: Boolean(added) && !dish })
+          setToMenu(false)
+          setPlanned(dayLabel(day))
+        }} />
       )}
       {zoom && (
         <div className="zoom" onClick={() => setZoom(null)} role="dialog" aria-label="Фото">
@@ -598,9 +593,8 @@ function RecipeDetail({ recipe, onBack, onEdit, preview = false, onSave }) {
 
 function ToListSheet({ recipe, lines, factor, servings, onClose, onDone }) {
   const items = lines.map((l, i) => ({ ...l, i })).filter((l) => !l.section)
-  // вода и прочее, что обычно не покупают, — сразу без отметки
-  const skip = (n) => /^(вода|кипяток|лёд|лед)(?![а-яё])/i.test(n)
-  const [picked, setPicked] = useState(() => new Set(items.filter((l) => !skip(l.name)).map((l) => l.i)))
+  // воду обычно не покупают — сразу без отметки
+  const [picked, setPicked] = useState(() => new Set(items.filter((l) => !isWater(l.name)).map((l) => l.i)))
   const listName = peekShoppingList()?.name || 'Покупки'
   const toggle = (i) => setPicked((s) => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n })
 
