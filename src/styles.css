@@ -437,3 +437,9 @@ body.keyboard-open .content { padding-bottom: 24px; }
   background: var(--card); border: 1.5px solid var(--red); border-radius: 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.2); }
 .save-error p { flex: 1; font-size: 14px; line-height: 1.35; }
 .save-error b { color: var(--red); }
+
+/* ---------- загрузка из файла ---------- */
+.restore-counts { margin-top: 10px; padding: 4px 16px; }
+.restore-counts p { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.restore-counts p + p { border-top: 1px solid var(--line); }
+.restore-hint { margin: 6px 4px 0; }

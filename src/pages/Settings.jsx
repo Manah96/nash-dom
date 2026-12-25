@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
-import { cloudEnabled, exportData, importData, signIn, signOut, signUp, syncNow, useStatus } from '../store'
+import { useCallback, useRef, useState } from 'react'
+import { cloudEnabled, exportData, readBackup, restoreRecords, signIn, signOut, signUp, syncNow, useStatus } from '../store'
 import { SUPABASE_URL } from '../config'
+import { Sheet } from '../components/ui'
 import NotificationSettings from './NotificationSettings'
 import StorageSettings from './StorageSettings'
 
@@ -23,6 +24,8 @@ export default function Settings() {
   const status = useStatus()
   const fileRef = useRef(null)
   const [msg, setMsg] = useState('')
+  const [backup, setBackup] = useState(null) // прочитанный файл, ждёт решения
+  const closeBackup = useCallback(() => setBackup(null), [])
 
   const doExport = () => {
     const blob = new Blob([exportData()], { type: 'application/json' })
@@ -33,13 +36,27 @@ export default function Settings() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
 
-  const doImport = async (file) => {
+  // Файл только читаем и сравниваем; данные меняются после выбора в окне RestoreSheet
+  const openBackup = async (file) => {
+    setMsg('Читаю файл…')
     try {
-      const n = importData(await file.text())
-      setMsg(`Загружено записей: ${n}`)
+      const text = await file.text()
+      // сначала получаем свежие данные из облака, чтобы сравнивать с ними (без связи — не ждём долго)
+      await Promise.race([syncNow(), new Promise((r) => setTimeout(r, 8000))])
+      const b = readBackup(text)
+      if (b.missing.length + b.deleted.length + b.changed.length) {
+        setBackup(b)
+        setMsg('')
+      } else setMsg(b.same ? 'Всё, что есть в файле, уже есть в приложении.' : 'В файле нет данных.')
     } catch (e) {
       setMsg(`Не удалось загрузить файл: ${e.message}`)
     }
+  }
+
+  const restore = (rows) => {
+    restoreRecords(rows)
+    setBackup(null)
+    setMsg(`Загружено из файла записей: ${rows.length}`)
   }
 
   return (
@@ -91,11 +108,46 @@ export default function Settings() {
           <button className="btn" onClick={doExport}>Сохранить в файл</button>
           <button className="btn" onClick={() => fileRef.current?.click()}>Загрузить из файла</button>
           <input ref={fileRef} type="file" accept="application/json,.json" hidden
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) doImport(f); e.target.value = '' }} />
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) openBackup(f); e.target.value = '' }} />
         </div>
         {msg && <p className="hint">{msg}</p>}
       </section>
+      {backup && <RestoreSheet backup={backup} onRestore={restore} onClose={closeBackup} />}
     </div>
+  )
+}
+
+function RestoreSheet({ backup, onRestore, onClose }) {
+  const { missing, deleted, changed, same, exportedAt } = backup
+  const absent = [...missing, ...deleted]
+  const date = exportedAt && !Number.isNaN(Date.parse(exportedAt))
+    ? new Date(exportedAt).toLocaleString('ru-RU', { dateStyle: 'long', timeStyle: 'short' })
+    : null
+  return (
+    <Sheet title="Загрузить из файла" onClose={onClose}>
+      {date && <p className="hint">Копия сохранена {date}</p>}
+      <div className="card restore-counts">
+        <p><span>Нет в приложении</span><b>{missing.length}</b></p>
+        <p><span>Удалено в приложении</span><b>{deleted.length}</b></p>
+        <p><span>Отличается от файла</span><b>{changed.length}</b></p>
+        <p><span>Совпадает</span><b>{same}</b></p>
+      </div>
+      {absent.length > 0 && (
+        <>
+          <button className="btn primary wide" onClick={() => onRestore(absent)}>Вернуть недостающее: {absent.length}</button>
+          <p className="hint restore-hint">То, что есть в приложении сейчас, не изменится.{deleted.length > 0 && ' Удалённое после этой копии появится снова.'}</p>
+        </>
+      )}
+      {changed.length > 0 && (
+        <>
+          <button className="btn danger wide" onClick={() => onRestore([...absent, ...changed])}>
+            {absent.length > 0 ? 'Вернуть и заменить отличия' : 'Заменить отличия'}: {absent.length + changed.length}
+          </button>
+          <p className="hint restore-hint">Правки, сделанные после этой копии, пропадут на обоих телефонах. Отменить это нельзя.</p>
+        </>
+      )}
+      <button className="btn wide" onClick={onClose}>Ничего не менять</button>
+    </Sheet>
   )
 }
 

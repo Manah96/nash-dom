@@ -200,7 +200,12 @@ function stamp() {
   return lastStamp
 }
 
-function write(id, collection, data, deleted = false, updatedAt = stamp()) {
+/** Дата правки всегда позже той версии, которую правят: иначе при отстающих часах сервер её молча отбросит. */
+function nextStamp(id) {
+  return Math.max(stamp(), (records.get(id)?.updated_at || 0) + 1)
+}
+
+function write(id, collection, data, deleted = false, updatedAt = nextStamp(id)) {
   records.set(id, { id, collection, data, updated_at: updatedAt, deleted })
   pending.add(id)
   dirty.add(id)
@@ -256,15 +261,38 @@ export function exportData() {
   return JSON.stringify({ app: 'nash-dom', version: 1, exportedAt: new Date().toISOString(), records: items }, null, 2)
 }
 
-export function importData(json) {
-  const parsed = JSON.parse(json)
-  if (!parsed || !Array.isArray(parsed.records)) throw new Error('Неверный формат файла')
-  batch(() => {
-    for (const r of parsed.records) {
-      if (r && typeof r.id === 'string' && typeof r.collection === 'string' && r.data) write(r.id, r.collection, r.data)
-    }
-  })
-  return parsed.records.length
+// Одинаковы ли данные; порядок полей не важен (облако хранит их в своём порядке)
+function canonical(v) {
+  if (Array.isArray(v)) return v.map(canonical)
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])]))
+  return v
+}
+const sameData = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b))
+
+/** Сравнить файл с тем, что есть сейчас. Ничего не меняет. */
+export function readBackup(json) {
+  let parsed
+  try {
+    parsed = JSON.parse(json)
+  } catch {
+    throw new Error('это не файл резервной копии')
+  }
+  if (!parsed || !Array.isArray(parsed.records)) throw new Error('это не файл резервной копии')
+  const result = { exportedAt: parsed.exportedAt || null, missing: [], deleted: [], changed: [], same: 0 }
+  for (const r of parsed.records) {
+    if (!r || typeof r.id !== 'string' || typeof r.collection !== 'string' || !r.data || typeof r.data !== 'object') continue
+    const own = records.get(r.id)
+    if (!own) result.missing.push(r)
+    else if (own.deleted) result.deleted.push(r)
+    else if (sameData(own.data, r.data)) result.same++
+    else result.changed.push(r)
+  }
+  return result
+}
+
+/** Записать выбранные записи из файла. */
+export function restoreRecords(rows) {
+  batch(() => rows.forEach((r) => write(r.id, r.collection, r.data)))
 }
 
 // ---------- синхронизация ----------
