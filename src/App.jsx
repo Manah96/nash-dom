@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { cloudEnabled, retrySave, useStatus } from './store'
-import { recolorUnknown, seedDefaults } from './data'
+import { recolorUnknown, seedDefaults, tidyUp } from './data'
 
 const RECOLOR_FLAG = 'nd.recolor.v1'
 const BACK_TO_SHOP_MIN = 10 // через сколько минут в фоне приложение вернётся на «Покупки»
@@ -35,6 +35,7 @@ export default function App() {
       if (document.visibilityState === 'hidden') hiddenAt = Date.now()
       else if (hiddenAt && Date.now() - hiddenAt > BACK_TO_SHOP_MIN * 60_000) {
         setTab('shop')
+        sessionStorage.removeItem('nd.month') // «Траты» снова откроются на текущем месяце
         scrollContentTop()
       }
     }
@@ -46,6 +47,7 @@ export default function App() {
   useEffect(() => { seedDefaults() }, [])
   // фото рецептов, которые ещё не перенесены в своё хранилище (в т. ч. если сохранение прервали)
   useEffect(() => { if (status.state === 'synced') runPhotoQueue() }, [status.state])
+  useEffect(() => { if (status.state === 'synced' || status.state === 'local') tidyUp() }, [status.state])
   // разово перекрасить серые продукты по словарю — после того как подтянулись данные из облака
   useEffect(() => {
     if ((status.state === 'synced' || status.state === 'local') && !localStorage.getItem(RECOLOR_FLAG)) {

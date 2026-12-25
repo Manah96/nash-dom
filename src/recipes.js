@@ -1,5 +1,5 @@
 // Рецепты: загрузка по ссылке, пересчёт порций, перенос ингредиентов в покупки.
-import { cloudEnabled, getCollection, put, update, remove, supabase, batch } from './store'
+import { cloudEnabled, getCollection, put, update, removeFully, supabase, batch } from './store'
 import { C, addListItem, createList } from './data'
 import { RECIPE_FUNCTION } from './config'
 import { deleteRecipePhotos, deviceId, runPhotoQueue } from './photos'
@@ -134,7 +134,7 @@ export function findSavedByUrl(url) {
 }
 
 export function deleteRecipe(id) {
-  remove(id)
+  removeFully(id)
   deleteRecipePhotos(id).catch(() => { /* лишние фото можно убрать в настройках */ })
 }
 

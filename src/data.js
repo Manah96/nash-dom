@@ -1,5 +1,5 @@
 // Модель данных приложения и общие помощники.
-import { batch, getCollection, getRecord, put, remove, seed, update, newId } from './store'
+import { batch, emptyDeleted, getCollection, getRecord, put, remove, seed, update, newId } from './store'
 import { guessGroup } from './dictionary'
 
 // Коллекции
@@ -13,6 +13,7 @@ export const C = {
   listItems: 'listItems', // { listId, parentId, name, groupId, note, done, order }
   expenses: 'expenses', // { month: 'YYYY-MM', block, name, amount, currency: 'RUB' | 'KZT', done, excluded, order }
   monthNotes: 'monthNotes', // заметки к месяцу в «Тратах», id note-YYYY-MM: { month, text }
+  months: 'months', // служебное про месяц в «Тратах», id month-YYYY-MM: { month, copy: 'done' | 'skip' }
   rates: 'rates', // курс месяца, id rate-YYYY-MM: { month, kztPerRub, source: 'cbr' | 'manual', date }
 }
 
@@ -166,6 +167,44 @@ export function sortItems(items, allItems, groupsById) {
     (a.order || 0) - (b.order || 0))
 }
 
+/**
+ * Объединить одинаковые названия («Молоко» и «молоко») в каталоге, «Не забыть» или «Всегда дома».
+ * Остаётся запись keepId, иначе самая ранняя — на обоих телефонах одна и та же.
+ */
+export function mergeDuplicates(collection, keepId = null) {
+  const byName = new Map()
+  for (const r of getCollection(collection)) {
+    const n = norm(r.name)
+    if (!byName.has(n)) byName.set(n, [])
+    byName.get(n).push(r)
+  }
+  batch(() => {
+    for (const same of byName.values()) {
+      if (same.length < 2) continue
+      same.sort((a, b) => Number(b.id === keepId) - Number(a.id === keepId) || (a.order || 0) - (b.order || 0) || (a.id < b.id ? -1 : 1))
+      const [keep, ...extra] = same
+      const patch = {}
+      if (collection === C.products) {
+        patch.uses = same.reduce((n, r) => n + (r.uses || 0), 0)
+        if (keep.id !== keepId) patch.pinned = same.some((r) => r.pinned)
+      }
+      if (keep.id !== keepId && (!keep.groupId || keep.groupId === 'g-other')) {
+        patch.groupId = extra.find((r) => r.groupId && r.groupId !== 'g-other')?.groupId || 'g-other'
+      }
+      if (Object.keys(patch).length) update(keep.id, patch)
+      extra.forEach((r) => remove(r.id))
+    }
+  })
+}
+
+/** Порядок в данных: убрать двойников и содержимое удалённых рецептов. Если всё в порядке, ничего не пишет. */
+export function tidyUp() {
+  batch(() => {
+    for (const col of [C.products, C.reminders, C.staples]) mergeDuplicates(col)
+    emptyDeleted(C.recipes)
+  })
+}
+
 function findReminder(name) {
   const n = norm(name)
   return getCollection(C.reminders).find((r) => norm(r.name) === n) || null
@@ -190,6 +229,19 @@ export function addListItem({ listId, parentId = null, name, groupId, explicitGr
     if (parentId) refreshParentDone(parentId)
   })
   return id
+}
+
+/** Добавить то, что ввели вручную. Если такое уже есть здесь и ещё не куплено — не повторяем, а говорим об этом. */
+export function addTypedItem({ listId, parentId = null, name, groupId, explicitGroup }) {
+  const n = norm(name)
+  const same = getCollection(C.listItems)
+    .find((i) => i.listId === listId && (i.parentId || null) === parentId && !i.done && norm(i.name) === n)
+  if (!same) {
+    addListItem({ listId, parentId, name, groupId, explicitGroup })
+    return null
+  }
+  if (explicitGroup && groupId && groupId !== same.groupId) setItemGroup(same.id, groupId)
+  return { note: `«${same.name}» здесь уже есть` }
 }
 
 export function childrenOf(items, parentId) {
@@ -273,8 +325,41 @@ export function progress(allItems, id) {
 
 // ---------- траты ----------
 
+const expenseKey = (e) => `${e.block}|${norm(e.name)}`
+
+/** Позиции месяца from, которых ещё нет в месяце to (сравниваем блок и название, с учётом повторов). */
+function notCopied(all, from, to) {
+  const have = new Map()
+  for (const e of all) if (e.month === to) have.set(expenseKey(e), (have.get(expenseKey(e)) || 0) + 1)
+  return all.filter((e) => {
+    if (e.month !== from || e.block === 'extra') return false
+    const n = have.get(expenseKey(e)) || 0
+    if (n > 0) have.set(expenseKey(e), n - 1)
+    return n === 0
+  })
+}
+
+const monthId = (month) => `month-${month}`
+
+/** Из какого месяца предложить перенос позиций или null, если предлагать не нужно. */
+export function copySource(all, months, month) {
+  const from = all.reduce((best, e) => (e.month < month && e.block !== 'extra' && e.month > best ? e.month : best), '')
+  if (!from) return null
+  const mark = months.find((m) => m.id === monthId(month))?.copy
+  if (mark === 'skip') return null
+  if (!all.some((e) => e.month === month && e.block !== 'extra')) return from // «Доп. траты» не считаются
+  if (mark || month < currentMonth()) return null
+  // месяц уже начали заполнять: предлагаем, пока в нём нет большей части прошлого месяца
+  const total = all.filter((e) => e.month === from && e.block !== 'extra').length
+  return notCopied(all, from, month).length > total / 2 ? from : null
+}
+
+export function markMonthCopy(month, copy) {
+  put(C.months, { month, copy }, monthId(month))
+}
+
 export function copyExpensesFromMonth(from, to) {
-  const src = getCollection(C.expenses).filter((e) => e.month === from && e.block !== 'extra')
+  const src = notCopied(getCollection(C.expenses), from, to)
   batch(() => {
     for (const e of src) {
       put(C.expenses, {
@@ -282,6 +367,7 @@ export function copyExpensesFromMonth(from, to) {
         done: false, excluded: !!e.excluded, order: e.order,
       })
     }
+    markMonthCopy(to, 'done')
   })
   return src.length
 }
@@ -308,10 +394,13 @@ export function expenseTotals(items, kztPerRub) {
 
 export const rateId = (month) => `rate-${month}`
 
+/** Курс ЦБ, взятый ещё до начала месяца: временный, с началом месяца обновится. Введённый вручную не трогаем. */
+const isEarlyRate = (r) => r.source === 'cbr' && Boolean(r.date) && r.date.slice(0, 7) < r.month
+
 /** Курс месяца: свой, иначе ближайший более ранний (как временный). */
 export function monthRate(rates, month) {
   const own = rates.find((r) => r.month === month && r.kztPerRub > 0)
-  if (own) return { ...own, own: true }
+  if (own) return { ...own, own: !isEarlyRate(own) }
   const earlier = rates.filter((r) => r.month < month && r.kztPerRub > 0).sort((a, b) => (a.month < b.month ? 1 : -1))[0]
   return earlier ? { ...earlier, own: false } : null
 }
@@ -333,9 +422,14 @@ export async function fetchCbrRate() {
 
 /** Подставить курс месяца автоматически. Пишется с минимальной датой — ручная правка всегда важнее. */
 export async function ensureMonthRate(month) {
-  if (getRecord(rateId(month))) return
+  if (month > currentMonth()) return // месяц ещё не начался — его курс пока неизвестен
+  const fits = () => { const r = getRecord(rateId(month)); return r && !isEarlyRate(r) }
+  if (fits()) return
   const rate = await fetchCbrRate()
-  seed(C.rates, rateId(month), { month, ...rate })
+  if (fits()) return // пока загружали, курс уже появился
+  const early = getRecord(rateId(month))
+  if (!early) seed(C.rates, rateId(month), { month, ...rate })
+  else if (early.date !== rate.date) put(C.rates, { month, ...rate }, rateId(month))
 }
 
 /** Сохранить курс вручную (или обновить по ЦБ по кнопке). */

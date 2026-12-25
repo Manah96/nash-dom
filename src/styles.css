@@ -443,3 +443,5 @@ body.keyboard-open .content { padding-bottom: 24px; }
 .restore-counts p { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; }
 .restore-counts p + p { border-top: 1px solid var(--line); }
 .restore-hint { margin: 6px 4px 0; }
+.addbar-note { padding: 0 16px 10px; }
+.row-actions.no-top { margin-top: 0; }

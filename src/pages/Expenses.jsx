@@ -2,24 +2,31 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useCollection, useStatus, put, update, remove, getRecord } from '../store'
 import {
   C, BLOCKS, CURRENCIES, money, parseAmount, currentMonth, shiftMonth, monthLabel, monthGenitive,
-  copyExpensesFromMonth, expenseTotals, toRub, monthRate, ensureMonthRate, fetchCbrRate, setMonthRate, formatRate,
+  copyExpensesFromMonth, copySource, markMonthCopy, expenseTotals, toRub, monthRate, ensureMonthRate, fetchCbrRate, setMonthRate, formatRate,
 } from '../data'
 import { Check, Field, Icon, Sheet, confirmAction } from '../components/ui'
 
 const LS_MONTH = 'nd.month'
 const LS_CURRENCY = 'nd.currency' // валюта, выбранная в прошлый раз — по умолчанию для новой позиции
 
+/** Месяц, который смотрели, пока ходили по вкладкам. С наступлением нового месяца — уже новый. */
+function rememberedMonth() {
+  const [month, openedIn] = (sessionStorage.getItem(LS_MONTH) || '').split('|')
+  return openedIn === currentMonth() ? month : currentMonth()
+}
+
 export default function Expenses() {
   const all = useCollection(C.expenses)
+  const months = useCollection(C.months)
   const rates = useCollection(C.rates)
   const status = useStatus()
-  const [month, setMonthState] = useState(() => sessionStorage.getItem(LS_MONTH) || currentMonth())
+  const [month, setMonthState] = useState(rememberedMonth)
   const [editing, setEditing] = useState(null) // { block } для новой позиции или { item }
   const [editingRate, setEditingRate] = useState(false)
 
   const setMonth = (m) => {
     setMonthState(m)
-    sessionStorage.setItem(LS_MONTH, m)
+    sessionStorage.setItem(LS_MONTH, `${m}|${currentMonth()}`)
   }
 
   const items = useMemo(() => all.filter((e) => e.month === month), [all, month])
@@ -30,7 +37,7 @@ export default function Expenses() {
     return m
   }, [items])
 
-  // курс месяца: при первом открытии текущего (или будущего) месяца подставляется курс ЦБ на сегодня
+  // курс месяца: при первом открытии текущего месяца подставляется курс ЦБ на сегодня
   const rate = monthRate(rates, month)
   const k = rate?.kztPerRub || 0
   const hasKzt = items.some((e) => e.currency === 'KZT')
@@ -47,12 +54,7 @@ export default function Expenses() {
   const spent = expenseTotals(items.filter((e) => e.block !== 'extra'), k).done
   const extraSpent = expenseTotals(byBlock.extra, k).done
 
-  // последний месяц с данными до текущего — чтобы предложить перенос
-  const prevWithData = useMemo(() => {
-    if (items.length) return null
-    const months = [...new Set(all.filter((e) => e.month < month && e.block !== 'extra').map((e) => e.month))].sort()
-    return months[months.length - 1] || null
-  }, [all, items.length, month])
+  const copyFrom = useMemo(() => copySource(all, months, month), [all, months, month])
 
   return (
     <div className="page">
@@ -95,13 +97,16 @@ export default function Expenses() {
         </button>
       </section>
 
-      {prevWithData && (
+      {copyFrom && (
         <div className="card copy-banner">
-          <p>В этом месяце пока нет позиций.</p>
-          <button className="btn primary" onClick={() => copyExpensesFromMonth(prevWithData, month)}>
-            Перенести из {monthGenitive(prevWithData)}
-          </button>
-          <span className="hint">Скопируются все блоки, кроме «Доп. траты», без отметок.</span>
+          <p>{items.length ? `Позиции из ${monthGenitive(copyFrom)} ещё не перенесены.` : 'В этом месяце пока нет позиций.'}</p>
+          <div className="row-actions start no-top">
+            <button className="btn primary" onClick={() => copyExpensesFromMonth(copyFrom, month)}>
+              Перенести из {monthGenitive(copyFrom)}
+            </button>
+            <button className="btn" onClick={() => markMonthCopy(month, 'skip')}>Не нужно</button>
+          </div>
+          <span className="hint">Скопируются все блоки, кроме «Доп. траты», без отметок.{items.length > 0 && ' То, что вы уже добавили, не повторится.'}</span>
         </div>
       )}
 

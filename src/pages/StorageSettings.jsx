@@ -150,7 +150,7 @@ function CleanupSheet({ recipes, usage, canCleanOrphans, onClose, onChanged }) {
           ))}
         </ul>
       )}
-      <p className="hint cleanup-note">Размер — фото плюс текст рецепта. Удаление освобождает место сразу у обоих.</p>
+      <p className="hint cleanup-note">Размер — фото плюс текст рецепта. Удалённый рецепт исчезает у обоих, вернуть его можно только из файла с копией.</p>
     </Sheet>
   )
 }

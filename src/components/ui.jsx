@@ -145,6 +145,7 @@ export function AddBar({ placeholder, onAdd }) {
   const [text, setText] = useState('')
   const [groupId, setGroupId] = useState(null)
   const [showGroups, setShowGroups] = useState(false)
+  const [note, setNote] = useState('') // например, «Молоко» здесь уже есть
   const inputRef = useRef(null)
   const products = useCollection(C.products)
   const { byId } = useGroups()
@@ -160,7 +161,7 @@ export function AddBar({ placeholder, onAdd }) {
 
   const submit = (name = text, gid = groupId) => {
     if (!name.trim()) return
-    onAdd(name, gid, Boolean(gid))
+    setNote(onAdd(name, gid, Boolean(gid))?.note || '')
     setText('')
     setGroupId(null)
     setShowGroups(false)
@@ -179,11 +180,12 @@ export function AddBar({ placeholder, onAdd }) {
           onClick={() => setShowGroups((v) => !v)} aria-label="Выбрать группу" title={shown ? `${shown.name}${chosen ? '' : ' (авто)'}` : 'Группа: авто'}>
           <span className={`dot ${shown ? '' : 'hollow'}`} />
         </button>
-        <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder}
+        <input ref={inputRef} value={text} onChange={(e) => { setText(e.target.value); setNote('') }} placeholder={placeholder}
           enterKeyHint="done" autoComplete="off" autoCorrect="on" />
         <button type="submit" className="add-btn" disabled={!text.trim()} aria-label="Добавить"><Icon name="plus" size={20} stroke={2.5} /></button>
       </form>
       {showGroups && <GroupPicker value={groupId} onChange={(g) => { setGroupId(g); setShowGroups(false); inputRef.current?.focus() }} allowNone />}
+      {note && <p className="hint addbar-note" role="status">{note}</p>}
       {suggestions.length > 0 && (
         <div className="suggest">
           {suggestions.map((p) => (

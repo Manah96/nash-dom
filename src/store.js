@@ -234,6 +234,22 @@ export function remove(id) {
   write(id, r.collection, r.data, true)
 }
 
+/** Удалить вместе с содержимым: остаётся лишь пометка «удалено» для второго телефона, место освобождается. */
+export function removeFully(id) {
+  const r = records.get(id)
+  if (!r || r.deleted) return
+  write(id, r.collection, {}, true)
+}
+
+/** Стереть содержимое у записей, удалённых раньше. */
+export function emptyDeleted(collection) {
+  batch(() => {
+    for (const r of [...records.values()]) {
+      if (r.collection === collection && r.deleted && Object.keys(r.data).length) write(r.id, collection, {}, true)
+    }
+  })
+}
+
 /** Сгруппировать несколько изменений в одно обновление интерфейса. */
 export function batch(fn) {
   batchDepth++

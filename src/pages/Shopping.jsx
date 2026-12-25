@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useCollection, put, update, remove, getCollection } from '../store'
 import {
-  C, PALETTE, NO_GROUP_COLOR, norm, groupColor, createList, addListItem, setItemDone, deleteListItem,
+  C, PALETTE, NO_GROUP_COLOR, norm, groupColor, createList, addListItem, addTypedItem, mergeDuplicates, setItemDone, deleteListItem,
   deleteList, deleteDoneItems, uncheckAll, childrenOf, progress, findProduct, resolveGroup, setItemGroup, sortItems, untouchProduct,
 } from '../data'
 import { AddBar, Check, Field, GroupPicker, Icon, Sheet, confirmAction, scrollContentTop, useGroups, useSwipeBack } from '../components/ui'
@@ -105,7 +105,7 @@ export default function Shopping() {
       {list ? (
         <section className="card list-card">
           <AddBar placeholder={`Добавить в «${list.name}»`}
-            onAdd={(name, groupId, explicit) => addListItem({ listId: list.id, name, groupId, explicitGroup: explicit })} />
+            onAdd={(name, groupId, explicit) => addTypedItem({ listId: list.id, name, groupId, explicitGroup: explicit })} />
           <ItemRows items={rootItems} all={listItems} groupsById={groupsById}
             onOpen={(id) => openFromList([id])} empty="Список пуст. Добавьте продукт выше или нажмите на продукт в карусели." />
         </section>
@@ -221,7 +221,7 @@ function ItemDetail({ itemId, items, groupsById, backLabel, onBack, onOpen }) {
       <h2 className="section-title">Подпункты</h2>
       <section className="card list-card">
         <AddBar placeholder={`Добавить в «${item.name}»`}
-          onAdd={(n, groupId, explicit) => addListItem({ listId: item.listId, parentId: item.id, name: n, groupId, explicitGroup: explicit })} />
+          onAdd={(n, groupId, explicit) => addTypedItem({ listId: item.listId, parentId: item.id, name: n, groupId, explicitGroup: explicit })} />
         <ItemRows items={kids} all={listItems} groupsById={groupsById} onOpen={onOpen}
           empty="Добавьте подпункты, если это группа продуктов. Например, ингредиенты для салата." />
       </section>
@@ -437,7 +437,8 @@ function StockSheet({ rootItems, listName, groupsById, ensureList, onClose }) {
           <p className="hint">Добавьте то, что должно быть дома всегда. Потом в «Проверить запасы» пройдитесь по списку и отметьте, что закончилось.</p>
           <AddBar placeholder="Например, молоко" onAdd={(name, groupId) => {
             const clean = name.trim()
-            if (staples.some((s) => norm(s.name) === norm(clean))) return
+            const same = staples.find((s) => norm(s.name) === norm(clean))
+            if (same) return { note: `«${same.name}» здесь уже есть` }
             put(C.staples, { name: clean, groupId: resolveGroup(clean, groupId), order: Date.now() })
           }} />
           {sections.map(({ group, items }) => (
@@ -447,7 +448,7 @@ function StockSheet({ rootItems, listName, groupsById, ensureList, onClose }) {
                 {items.map((s) => editing === s.id ? (
                   <li key={s.id}>
                     <EntryEditor entry={s} onClose={() => setEditing(null)}
-                      onSave={(patch) => { update(s.id, patch); setEditing(null) }}
+                      onSave={(patch) => { update(s.id, patch); mergeDuplicates(C.staples, s.id); setEditing(null) }}
                       onDelete={() => { remove(s.id); setEditing(null) }} />
                   </li>
                 ) : (
@@ -556,13 +557,15 @@ function RemindersSheet({ onClose }) {
     <Sheet title="Не забыть" onClose={onClose}>
       <p className="hint">То, что нужно всегда и что легко забыть. Нажмите на продукт в карусели, чтобы добавить его в список.</p>
       <AddBar placeholder="Например, батарейки" onAdd={(name, groupId) => {
+        const same = reminders.find((r) => norm(r.name) === norm(name))
+        if (same) return { note: `«${same.name}» здесь уже есть` }
         put(C.reminders, { name: name.trim(), groupId: resolveGroup(name, groupId), order: Date.now() })
       }} />
       <ul className="entries">
         {sorted.map((r) => editing === r.id ? (
           <li key={r.id}>
             <EntryEditor entry={r} onClose={() => setEditing(null)}
-              onSave={(patch) => { update(r.id, patch); setEditing(null) }}
+              onSave={(patch) => { update(r.id, patch); mergeDuplicates(C.reminders, r.id); setEditing(null) }}
               onDelete={() => { remove(r.id); setEditing(null) }} />
           </li>
         ) : (
@@ -619,7 +622,7 @@ function ProductsTab() {
                       Показывать всегда
                     </label>
                   }
-                  onSave={(patch) => { update(p.id, { ...patch, pinned }); setEditing(null) }}
+                  onSave={(patch) => { update(p.id, { ...patch, pinned }); mergeDuplicates(C.products, p.id); setEditing(null) }}
                   onDelete={() => { remove(p.id); setEditing(null) }} />
               </li>
             ) : (
